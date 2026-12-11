@@ -64,6 +64,7 @@ async function cargarFinanzas() {
     finCargarRepPorFacturar(),
     finCargarRepuestos(),
     finCargarRetenciones(),
+    finCargarBorradores(),
     finCargarReservas(),
     finCargarHistorico(),
   ]);
@@ -390,6 +391,86 @@ async function finCargarHistorico() {
       <td style="text-align:right;">${finPeso(b.queda_libre)}</td>
     </tr>`).join("");
 }
+
+// ---------- Borradores de facturas del mes ----------
+async function finCargarBorradores() {
+  const mes = `${finMes}-01`;
+  const [{ data: res }, { data: lineas }] = await Promise.all([
+    sb.from("fin_borradores_resumen").select("*").eq("mes_servicio", mes).neq("estado", "descartado").order("cliente"),
+    sb.from("fin_borrador_lineas").select("id, borrador_id, descripcion, cantidad, valor_unitario, es_base, fin_borradores!inner(mes_servicio)").eq("fin_borradores.mes_servicio", mes),
+  ]);
+  const borradores = res || [];
+  const porBorrador = new Map();
+  (lineas || []).forEach((l) => { if (!porBorrador.has(l.borrador_id)) porBorrador.set(l.borrador_id, []); porBorrador.get(l.borrador_id).push(l); });
+  const total = borradores.reduce((t, b) => t + Number(b.total), 0);
+  const aprobados = borradores.filter((b) => b.estado === "aprobado").length;
+  $("finBorradoresResumen").textContent = borradores.length
+    ? `${borradores.length} factura${borradores.length === 1 ? "" : "s"} por ${finPeso(total)} · ${aprobados} aprobada${aprobados === 1 ? "" : "s"}`
+    : "Todavía no hay borradores para este mes. Toca \"Preparar borradores del mes\".";
+  $("finBorradores").innerHTML = borradores.map((b) => {
+    const ls = (porBorrador.get(b.id) || []).sort((x, y) => (y.es_base - x.es_base));
+    const editable = b.estado === "borrador";
+    return `<div class="fin-bor ${b.estado === "aprobado" ? "fb-aprobado" : ""}">
+      <div class="fin-bor-top">
+        <div><strong>${finEsc(b.cliente)}</strong> <span class="sub">NIT ${finEsc(b.nit)} · se envía a ${finEsc(b.correo_facturacion || "—")}</span></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <strong style="font-size:1.05rem;">${finPeso(b.total)}</strong>
+          ${editable
+            ? `<button class="icon-btn" data-fin-bor-aprobar="${finEsc(b.id)}" type="button">✓ Aprobar</button><button class="icon-btn danger" data-fin-bor-descartar="${finEsc(b.id)}" type="button">Descartar</button>`
+            : b.estado === "aprobado" ? `<span class="pill pill-ok">Aprobada</span><button class="icon-btn" data-fin-bor-reabrir="${finEsc(b.id)}" type="button">Cambiar</button>` : `<span class="pill">${finEsc(b.estado)}</span>`}
+        </div>
+      </div>
+      <table><tbody>${ls.map((l) => `<tr>
+        <td style="white-space:normal;">${finEsc(l.descripcion)}${Number(l.cantidad) !== 1 ? ` ×${finEsc(l.cantidad)}` : ""}</td>
+        <td style="text-align:right; width:170px;">${editable && l.es_base
+          ? `<input class="fb-valor" type="number" min="1" step="1000" inputmode="numeric" value="${finEsc(Math.round(l.valor_unitario))}" data-fin-bor-valor="${finEsc(l.id)}" title="Cambia el valor y sal del campo para guardar" />`
+          : finPeso(l.cantidad * l.valor_unitario)}</td>
+        <td style="width:40px;">${editable && !l.es_base ? `<button class="icon-btn danger" data-fin-bor-quitar="${finEsc(l.id)}" type="button" title="Quitar de esta factura (vuelve a extras pendientes)">✕</button>` : ""}</td>
+      </tr>`).join("")}</tbody></table>
+    </div>`;
+  }).join("");
+}
+
+$("finBtnPrepararBorradores").addEventListener("click", async () => {
+  const b = $("finBtnPrepararBorradores");
+  b.disabled = true;
+  const { data, error } = await sb.rpc("fin_preparar_borradores", { p_mes: `${finMes}-01` });
+  b.disabled = false;
+  if (error) return toast("No se pudieron preparar: " + error.message, true);
+  toast(data ? `Listo: ${data} borrador${data === 1 ? "" : "es"} nuevo${data === 1 ? "" : "s"} (y extras agregados).` : "Ya estaban preparados; se agregaron los extras nuevos si había.");
+  finCargarBorradores();
+});
+
+$("finBorradores").addEventListener("change", async (e) => {
+  const inp = e.target.closest("[data-fin-bor-valor]");
+  if (!inp) return;
+  const v = Math.round(Number(inp.value));
+  if (!Number.isFinite(v) || v <= 0) { toast("El valor debe ser mayor a 0.", true); finCargarBorradores(); return; }
+  const { error } = await sb.from("fin_borrador_lineas").update({ valor_unitario: v }).eq("id", inp.dataset.finBorValor);
+  if (error) return toast("No se pudo guardar: " + error.message, true);
+  toast("Valor actualizado.");
+  finCargarBorradores();
+});
+
+$("finBorradores").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  let error = null;
+  if (b.dataset.finBorAprobar) {
+    ({ error } = await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", b.dataset.finBorAprobar).eq("estado", "borrador"));
+    if (!error) toast("Aprobada: queda lista para emitir.");
+  } else if (b.dataset.finBorReabrir) {
+    ({ error } = await sb.from("fin_borradores").update({ estado: "borrador", aprobado_en: null }).eq("id", b.dataset.finBorReabrir).eq("estado", "aprobado"));
+  } else if (b.dataset.finBorDescartar) {
+    if (!window.confirm("¿Descartar este borrador? Sus extras vuelven a quedar pendientes.")) return;
+    await sb.from("fin_borrador_lineas").delete().eq("borrador_id", b.dataset.finBorDescartar).eq("es_base", false);
+    ({ error } = await sb.from("fin_borradores").update({ estado: "descartado" }).eq("id", b.dataset.finBorDescartar));
+  } else if (b.dataset.finBorQuitar) {
+    ({ error } = await sb.from("fin_borrador_lineas").delete().eq("id", b.dataset.finBorQuitar).eq("es_base", false));
+  } else return;
+  if (error) return toast("No se pudo: " + error.message, true);
+  finCargarBorradores();
+});
 
 // ---------- Formularios rápidos ----------
 

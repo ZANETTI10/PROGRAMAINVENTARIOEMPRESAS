@@ -304,6 +304,61 @@ button:active { transform: translateY(1px); }
 .dash-stale[open] .dash-stale-ver { visibility:hidden; }
 .dash-stale-item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
 .dash-stale-acc { display:flex; gap:6px; align-items:center; }
+.seg-veredicto { display:flex; align-items:center; gap:14px; padding:18px 20px; border-radius:14px; margin-bottom:16px; border:1px solid var(--border); font-size:1.02rem; }
+.seg-veredicto .sv-icono { font-size:1.8rem; line-height:1; }
+.seg-veredicto strong { display:block; font-size:1.12rem; margin-bottom:2px; }
+.seg-veredicto.sv-ok { background:rgba(52,211,153,0.08); border-color:rgba(52,211,153,0.35); }
+.seg-veredicto.sv-warn { background:rgba(251,191,36,0.08); border-color:rgba(251,191,36,0.35); }
+.seg-veredicto.sv-bad { background:rgba(248,113,113,0.08); border-color:rgba(248,113,113,0.4); }
+.seg-tarea { border:1px solid var(--border); border-radius:12px; margin-bottom:10px; }
+.seg-tarea summary { cursor:pointer; list-style:none; display:flex; gap:12px; align-items:flex-start; padding:14px 16px; }
+.seg-tarea summary::-webkit-details-marker { display:none; }
+.seg-tarea .st-num { font-family:var(--font-mono); font-weight:700; min-width:2.2em; text-align:center; padding:4px 8px; border-radius:8px; }
+.seg-tarea.st-bad .st-num { background:rgba(248,113,113,0.15); color:var(--danger); }
+.seg-tarea.st-warn .st-num { background:rgba(251,191,36,0.15); color:var(--warn); }
+.seg-tarea .st-titulo { font-weight:600; }
+.seg-tarea .st-hacer { color:var(--text-dim); font-size:0.88rem; margin-top:3px; }
+.seg-tarea ul { list-style:none; margin:0; padding:0 16px 12px; }
+.seg-tarea li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--border); flex-wrap:wrap; }
+.seg-emp { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.seg-emp:last-child { border-bottom:none; }
+.seg-emp .se-punto { width:12px; height:12px; border-radius:50%; flex:none; }
+.seg-emp .se-nombre { font-weight:600; min-width:180px; }
+.seg-emp .se-texto { color:var(--text-dim); font-size:0.88rem; flex:1; min-width:200px; }
+.seg-emp .se-acc { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.seg-historial summary { cursor:pointer; list-style:none; display:flex; justify-content:space-between; font-weight:600; }
+.seg-historial summary::-webkit-details-marker { display:none; }
+.cred-lista { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
+.cred-item { border:1px solid var(--border); border-radius:12px; padding:14px 16px; background:rgba(255,255,255,0.015); display:flex; flex-direction:column; gap:8px; }
+.cred-top { display:flex; align-items:center; gap:10px; }
+.cred-icono { font-size:1.4rem; width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:rgba(56,189,248,0.08); flex:none; }
+.cred-servicio { font-weight:600; flex:1; }
+.cred-fila { display:flex; align-items:center; gap:8px; font-size:0.92rem; }
+.cred-fila .cf-et { color:var(--text-dim); font-size:0.78rem; width:72px; flex:none; }
+.cred-fila .cf-val { flex:1; overflow-wrap:anywhere; font-family:var(--font-mono); }
+.cred-notas { color:var(--text-dim); font-size:0.84rem; }
+.cred-acc { display:flex; gap:6px; justify-content:flex-end; margin-top:2px; }
+.mp-nuevo { display:grid; grid-template-columns: 1fr 150px 170px 150px auto; gap:10px; align-items:center; }
+.mp-nuevo input, .mp-nuevo select { margin:0; }
+@media (max-width: 800px) { .mp-nuevo { grid-template-columns: 1fr 1fr; } .mp-nuevo #mpTexto { grid-column: 1 / -1; } }
+.mp-grupo { margin:18px 0 8px; font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); }
+.mp-item { display:flex; gap:12px; align-items:flex-start; padding:12px 14px; border:1px solid var(--border); border-radius:12px; margin-bottom:8px; background:rgba(255,255,255,0.015); }
+.mp-item input[type=checkbox] { width:20px; height:20px; margin:2px 0 0; flex:none; cursor:pointer; }
+.mp-item .mp-texto { flex:1; }
+.mp-item .mp-meta { color:var(--text-dim); font-size:0.8rem; margin-top:3px; }
+.mp-item.mp-alta { border-color:rgba(248,113,113,0.45); }
+.mp-item.mp-hecho .mp-texto { text-decoration:line-through; color:var(--text-dim); }
+.fin-bor { border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-top:10px; }
+.fin-bor.fb-aprobado { border-color:rgba(52,211,153,0.45); background:rgba(52,211,153,0.04); }
+.fin-bor-top { display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; }
+.fin-bor table { width:100%; margin-top:8px; }
+.fin-bor td { padding:6px 4px; border-top:1px solid var(--border); vertical-align:middle; }
+.fin-bor input.fb-valor { width:140px; margin:0; text-align:right; }
+.inv-plegable > summary { cursor:pointer; list-style:none; font-weight:600; }
+.inv-plegable > summary::-webkit-details-marker { display:none; }
+.inv-plegable > summary::after { content:" ▾"; color:var(--accent); }
+.inv-plegable[open] > summary::after { content:" ▴"; }
+.inv-sub > summary { cursor:pointer; color:var(--accent); font-weight:600; font-size:0.88rem; }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -857,6 +912,10 @@ body.ficha-abierta { overflow: hidden; }
         <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="14.5" r="1.6" stroke="currentColor" stroke-width="1.6"/><path d="M6 6l9-3 1.5 3" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
         <span>Finanzas</span>
       </button>
+      <button class="nav-btn" data-view="mispendientes" id="navMisPend" style="display:none;">
+        <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>Mis pendientes</span>
+      </button>
       <button class="nav-btn" data-view="equipo" id="navEquipo" style="display:none;">
         <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.5" cy="8.5" r="2.3" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.3c2.6.3 4.7 2.2 4.7 5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <span>Equipo</span>
@@ -1001,9 +1060,9 @@ body.ficha-abierta { overflow: hidden; }
 
       <div class="dash-resumen" id="inventarioResumen" style="display:none;"></div>
 
-      <div class="card">
-        <h3>Agente automático de inventario</h3>
-        <p class="sub" style="margin-top:-6px;">Instálalo en los equipos de esta empresa (Windows) para que se registren solos en el inventario cada 6 horas, sin digitarlos a mano.</p>
+      <details class="card inv-plegable">
+        <summary>🛰️ Instalar el agente en un equipo <span class="sub">(recomendado: se registra solo)</span></summary>
+        <p class="sub" style="margin-top:12px;">Instálalo en los equipos de esta empresa (Windows) para que se registren solos en el inventario cada 6 horas, sin digitarlos a mano.</p>
         <button class="btn-secondary" style="width:auto;" id="btnGenerarComandoAgente" type="button">Generar comando de instalación</button>
         <div id="agenteComandoWrap" style="display:none; margin-top:14px;">
           <label for="agenteComando">Pega esto en PowerShell <strong>como Administrador</strong>, en el equipo del cliente</label>
@@ -1011,11 +1070,11 @@ body.ficha-abierta { overflow: hidden; }
           <button class="btn-secondary" style="width:auto; margin-top:10px;" id="btnCopiarComandoAgente" type="button">Copiar comando</button>
           <p class="sub" style="margin-top:10px;">Al correrlo va a preguntar el nombre de quien usa ese equipo (opcional, Enter lo deja en blanco) — así el inventario queda organizado por responsable, además de lo que detecta solo (procesador, RAM, disco, sistema operativo, serial).</p>
         </div>
-      </div>
+      </details>
 
-      <div class="card">
-        <h3>Mantenimiento en todos los equipos</h3>
-        <p class="sub" style="margin-top:-6px;">Manda la misma acción a todos los equipos de esta empresa que tienen el agente. Cada uno la ejecuta la próxima vez que consulte (hasta 15 minutos, si está encendido).</p>
+      <details class="card inv-plegable">
+        <summary>🧹 Mantenimiento en todos los equipos de la empresa</summary>
+        <p class="sub" style="margin-top:12px;">Manda la misma acción a todos los equipos de esta empresa que tienen el agente. Cada uno la ejecuta la próxima vez que consulte (hasta 15 minutos, si está encendido).</p>
         <div class="toolbar" style="margin-bottom:0;">
           <div class="field">
             <label for="mantAccion">Acción</label>
@@ -1034,11 +1093,11 @@ body.ficha-abierta { overflow: hidden; }
           <label for="mantScript">Script — corre TAL CUAL, con permisos de administrador, en cada equipo</label>
           <textarea id="mantScript" rows="5" style="font-family:monospace; font-size:12.5px;" placeholder="Ej: Get-Service -Name Spooler | Restart-Service"></textarea>
         </div>
-      </div>
+      </details>
 
-      <div class="card">
-        <h3 id="equipoFormTitulo">Registrar equipo</h3>
-        <div class="form-grid">
+      <details class="card inv-plegable" id="equipoFormBox">
+        <summary><span id="equipoFormTitulo">✍️ Registrar un equipo a mano</span> <span class="sub">(impresoras, routers o equipos sin agente)</span></summary>
+        <div class="form-grid" style="margin-top:14px;">
           <div>
             <label for="eqTipo">Tipo de equipo</label>
             <select id="eqTipo">
@@ -1059,15 +1118,6 @@ body.ficha-abierta { overflow: hidden; }
           <div><label for="eqResponsable">Responsable</label><input id="eqResponsable" /></div>
           <div><label for="eqReferencia">Referencia</label><input id="eqReferencia" /></div>
           <div><label for="eqSerial">Serial</label><input id="eqSerial" /></div>
-          <div><label for="eqProcesador">Procesador</label><input id="eqProcesador" /></div>
-          <div><label for="eqRam">Memoria RAM</label><input id="eqRam" /></div>
-          <div><label for="eqTipoMemoria">Tipo de memoria</label><input id="eqTipoMemoria" /></div>
-          <div><label for="eqDisco">Disco duro</label><input id="eqDisco" /></div>
-          <div><label for="eqTipoDisco">Tipo de disco</label><input id="eqTipoDisco" /></div>
-          <div><label for="eqLicenciaSO">Sistema operativo</label><input id="eqLicenciaSO" placeholder="Ej: Windows 11 Pro" /></div>
-          <div><label for="eqTipoLicencia">Tipo de licencia</label><input id="eqTipoLicencia" placeholder="Ej: OEM, retail, sin licencia" /></div>
-          <div><label for="eqUsuarioAdmin">Usuario administrador local</label><input id="eqUsuarioAdmin" placeholder="Ej: Administrador" /></div>
-          <div><label for="eqPasswordAdmin">Contraseña administrador local</label><input id="eqPasswordAdmin" /></div>
           <div>
             <label class="auto-refresh-field" for="eqEsRenting" style="margin-top:26px;">
               <input type="checkbox" id="eqEsRenting" />
@@ -1084,6 +1134,20 @@ body.ficha-abierta { overflow: hidden; }
           <div class="campo-renting" style="display:none;"><label for="eqRentingProveedor">Proveedor del renting</label><input id="eqRentingProveedor" /></div>
           <div class="campo-renting" style="display:none;"><label for="eqRentingInicio">Inicio del contrato</label><input id="eqRentingInicio" type="date" /></div>
           <div class="campo-renting" style="display:none;"><label for="eqRentingFin">Fin del contrato</label><input id="eqRentingFin" type="date" /></div>
+          <details class="full inv-sub">
+            <summary>Hardware, sistema y acceso de administrador (opcional)</summary>
+            <div class="form-grid" style="margin-top:12px;">
+          <div><label for="eqProcesador">Procesador</label><input id="eqProcesador" /></div>
+              <div><label for="eqRam">Memoria RAM</label><input id="eqRam" /></div>
+              <div><label for="eqTipoMemoria">Tipo de memoria</label><input id="eqTipoMemoria" /></div>
+              <div><label for="eqDisco">Disco duro</label><input id="eqDisco" /></div>
+              <div><label for="eqTipoDisco">Tipo de disco</label><input id="eqTipoDisco" /></div>
+              <div><label for="eqLicenciaSO">Sistema operativo</label><input id="eqLicenciaSO" placeholder="Ej: Windows 11 Pro" /></div>
+              <div><label for="eqTipoLicencia">Tipo de licencia</label><input id="eqTipoLicencia" placeholder="Ej: OEM, retail, sin licencia" /></div>
+              <div><label for="eqUsuarioAdmin">Usuario administrador local</label><input id="eqUsuarioAdmin" placeholder="Ej: Administrador" /></div>
+              <div><label for="eqPasswordAdmin">Contraseña administrador local</label><input id="eqPasswordAdmin" type="password" autocomplete="new-password" placeholder="Se guarda cifrada" /></div>
+            </div>
+          </details>
           <div class="full"><label for="eqComentarios">Comentarios</label><textarea id="eqComentarios" rows="2"></textarea></div>
           <div><label for="eqRegistradoPor">Registrado por</label><input id="eqRegistradoPor" /></div>
         </div>
@@ -1092,7 +1156,7 @@ body.ficha-abierta { overflow: hidden; }
           <button class="btn-secondary" style="width:auto; margin-top:0; display:none;" id="btnCancelarEdicionEquipo" type="button">Cancelar</button>
         </div>
         <div class="error-msg" id="equipoError"></div>
-      </div>
+      </details>
 
       <div class="card">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
@@ -1128,39 +1192,36 @@ body.ficha-abierta { overflow: hidden; }
         <button class="btn-primary" style="width:auto; margin-top:0;" id="btnActualizarSeguridad">Actualizar</button>
       </div>
 
+      <div class="seg-veredicto" id="segVeredicto" style="display:none;"></div>
       <div class="dash-resumen" id="segResumen" style="display:none;"></div>
 
       <div class="card">
-        <h3>Equipos que necesitan atención</h3>
-        <p class="empty-state" id="segAtencionEmpty" style="padding:18px 0;">Ningún equipo vigilado necesita atención ahora.</p>
-        <div class="table-wrap" id="segAtencionWrap" style="display:none;">
-          <table>
-            <thead><tr><th>Estado</th><th>Empresa</th><th>Equipo</th><th>Responsable</th><th>Qué pasa</th><th></th></tr></thead>
-            <tbody id="tablaSegAtencion"></tbody>
-          </table>
-        </div>
+        <h3>Qué hacer ahora</h3>
+        <p class="sub" style="margin:-4px 0 12px;">Los problemas agrupados por tipo, con lo que hay que hacer. Empieza por arriba: es lo más urgente.</p>
+        <div id="segTareas"></div>
+        <p class="empty-state" id="segTareasEmpty" style="padding:18px 0; display:none;">✅ Ningún equipo necesita atención ahora.</p>
       </div>
 
-      <div class="seg-grid" id="segEmpresas"></div>
-
-      <div class="seg-dos">
-        <div class="card">
-          <h3>Amenazas detectadas (30 días)</h3>
-          <div id="segAmenazas"></div>
-        </div>
-        <div class="card">
-          <h3>Lo que el agente corrigió solo</h3>
-          <div id="segAutomaticas"></div>
-        </div>
+      <div class="card">
+        <h3>Cómo está cada empresa</h3>
+        <div id="segEmpresas"></div>
       </div>
+
+      <details class="card seg-historial">
+        <summary>Historial: amenazas y lo que el agente corrigió solo <span class="dash-stale-ver">Ver ▾</span></summary>
+        <div class="seg-dos" style="margin-top:14px;">
+          <div><h4 style="margin:0 0 8px;">Amenazas detectadas (30 días)</h4><div id="segAmenazas"></div></div>
+          <div><h4 style="margin:0 0 8px;">Lo que el agente corrigió solo</h4><div id="segAutomaticas"></div></div>
+        </div>
+      </details>
     </section>
 
     <section class="view" id="view-credenciales">
       <div class="view-head">
         <div class="view-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.6"/></svg></div>
         <div>
-          <h1>Contraseñas administrativas</h1>
-          <p class="sub">Correo, routers, paneles de hosting, etc. — visibles para todo el equipo.</p>
+          <h1>Contraseñas</h1>
+          <p class="sub">Correos, routers, Wi-Fi, servidores y paneles de cada empresa. Se guardan cifradas: para verla o copiarla, toca el botón (queda registrado quién la vio).</p>
         </div>
       </div>
 
@@ -1169,34 +1230,35 @@ body.ficha-abierta { overflow: hidden; }
           <label for="credEmpresaSelect">Empresa</label>
           <select id="credEmpresaSelect"></select>
         </div>
-        <button class="btn-secondary" id="btnExportarCredenciales">Exportar a Excel</button>
+        <div class="field" style="flex:1; min-width:200px;">
+          <label for="credBuscar">Buscar</label>
+          <input id="credBuscar" type="search" maxlength="60" placeholder="Correo, router, wifi, usuario…" />
+        </div>
+        <button class="btn-primary" style="width:auto; margin-top:0;" id="btnNuevaCredencial" type="button">+ Nueva contraseña</button>
+        <button class="btn-secondary" id="btnExportarCredenciales">Exportar lista</button>
       </div>
 
-      <div class="card">
-        <h3 id="credFormTitulo">Nueva credencial</h3>
+      <div class="card" id="credFormBox" style="display:none;">
+        <h3 id="credFormTitulo">Nueva contraseña</h3>
         <div class="form-grid">
-          <div><label for="credServicio">Servicio</label><input id="credServicio" placeholder="Ej: Correo administrativo" /></div>
-          <div><label for="credUsuario">Usuario</label><input id="credUsuario" /></div>
-          <div><label for="credPassword">Contraseña</label><input id="credPassword" /></div>
-          <div class="full"><label for="credNotas">Notas</label><textarea id="credNotas" rows="2"></textarea></div>
+          <div><label for="credServicio">¿De qué es?</label><input id="credServicio" list="credServiciosLista" maxlength="120" placeholder="Ej: Correo gerencia, Wi-Fi oficina, Router MikroTik" />
+            <datalist id="credServiciosLista"><option value="Correo"></option><option value="Wi-Fi"></option><option value="Router"></option><option value="Servidor"></option><option value="Hosting / dominio"></option><option value="Microsoft 365"></option><option value="Antivirus"></option><option value="Cámaras / NVR"></option><option value="Software contable"></option><option value="Impresora"></option></datalist></div>
+          <div><label for="credUsuario">Usuario</label><input id="credUsuario" maxlength="200" autocomplete="off" /></div>
+          <div><label for="credPassword">Contraseña</label>
+            <div style="display:flex; gap:6px;"><input id="credPassword" type="password" maxlength="200" autocomplete="new-password" style="flex:1;" />
+              <button class="icon-btn" type="button" id="btnCredOjo" title="Mostrar u ocultar lo que escribes">👁</button>
+              <button class="icon-btn" type="button" id="btnCredGenerar" title="Crear una contraseña segura">Generar</button></div></div>
+          <div class="full"><label for="credNotas">Notas</label><textarea id="credNotas" rows="2" maxlength="500" placeholder="Ej: la IP del router, para qué sirve, quién la pidió"></textarea></div>
         </div>
-        <div style="display:flex; gap:10px; margin-top:18px;">
-          <button class="btn-primary" style="width:auto; margin-top:0;" id="btnGuardarCredencial">Guardar credencial</button>
-          <button class="btn-secondary" style="width:auto; margin-top:0; display:none;" id="btnCancelarEdicionCred" type="button">Cancelar</button>
+        <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
+          <button class="btn-primary" style="width:auto; margin-top:0;" id="btnGuardarCredencial">Guardar</button>
+          <button class="btn-secondary" style="width:auto; margin-top:0;" id="btnCancelarEdicionCred" type="button">Cancelar</button>
         </div>
         <div class="error-msg" id="credencialError"></div>
       </div>
 
-      <div class="card">
-        <h3>Credenciales guardadas</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Servicio</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th></th></tr></thead>
-            <tbody id="tablaCredenciales"></tbody>
-          </table>
-        </div>
-        <div class="empty-state" id="credencialesEmpty" style="display:none;">Sin credenciales para esta empresa todavía.</div>
-      </div>
+      <div id="listaCredenciales" class="cred-lista"></div>
+      <div class="empty-state" id="credencialesEmpty" style="display:none;">Sin contraseñas para esta empresa todavía.</div>
     </section>
 
     <!-- ---------- Vista: Monitoreo (estado MikroTik WAN/LAN) ---------- -->
@@ -1326,6 +1388,16 @@ body.ficha-abierta { overflow: hidden; }
         <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnGasto" type="button">+ Gasto</button>
         <button class="btn-secondary" id="finBtnPago" type="button">+ Me pagué</button>
         <button class="btn-secondary" id="finBtnExtra" type="button">+ Extra por cobrar</button>
+      </div>
+
+      <div class="card fin-borradores">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div><h3 style="margin:0;">Facturas del mes</h3>
+          <p class="sub" style="margin:4px 0 0;">Borradores con el contrato de cada cliente y sus extras pendientes. Revisa, ajusta y aprueba: las aprobadas quedan listas para emitir en Siigo el 10.</p></div>
+          <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnPrepararBorradores" type="button">Preparar borradores del mes</button>
+        </div>
+        <div id="finBorradoresResumen" class="sub" style="margin-top:12px;"></div>
+        <div id="finBorradores" style="margin-top:8px;"></div>
       </div>
 
       <div class="card" id="finFormGasto" style="display:none;">
@@ -1493,6 +1565,37 @@ body.ficha-abierta { overflow: hidden; }
           <tbody id="finTablaHistorico"></tbody>
         </table></div>
       </div>
+    </section>
+
+    <section class="view" id="view-mispendientes">
+      <div class="view-head">
+        <div class="view-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div>
+          <h1>Mis pendientes</h1>
+          <p class="sub">Tu cuaderno. Solo tú lo ves. También me lo puedes dictar por el chat ("anota: …") y lo que yo pueda hacer, lo hago.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="mp-nuevo">
+          <input id="mpTexto" maxlength="500" placeholder="¿Qué hay que hacer? Ej: cotizar disco para Gualanday" />
+          <input id="mpFecha" type="date" title="Para cuándo (opcional)" />
+          <select id="mpQuien" title="Quién lo hace">
+            <option value="arrow">Lo hago yo</option>
+            <option value="claude">Que lo haga Claude</option>
+          </select>
+          <select id="mpPrioridad" title="Prioridad">
+            <option value="normal">Normal</option>
+            <option value="alta">Urgente</option>
+            <option value="baja">Cuando se pueda</option>
+          </select>
+          <button class="btn-primary" style="width:auto; margin-top:0;" id="mpAgregar" type="button">Anotar</button>
+        </div>
+      </div>
+      <div id="mpLista"></div>
+      <details class="card" id="mpHechosBox" style="margin-top:12px;">
+        <summary style="cursor:pointer; font-weight:600;">Hechos <span id="mpHechosN" class="sub"></span></summary>
+        <div id="mpHechos" style="margin-top:10px;"></div>
+      </details>
     </section>
 
     <!-- ---------- Vista: Reportes de trabajo ---------- -->
@@ -1907,9 +2010,10 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612111825"></script>
-<script src="app.js?v=202612111825"></script>
-<script src="seguridad.js?v=202612111825"></script>
-<script src="finanzas.js?v=202612111825"></script>
+<script src="config.js?v=202612111831"></script>
+<script src="app.js?v=202612111831"></script>
+<script src="seguridad.js?v=202612111831"></script>
+<script src="finanzas.js?v=202612111831"></script>
+<script src="mispendientes.js?v=202612111831"></script>
 </body>
 </html>

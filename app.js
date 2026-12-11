@@ -69,9 +69,11 @@ async function entrarApp(session) {
   $("navEquipo").style.display = perfil.rol === "admin" ? "flex" : "none";
   // Finanzas: solo el usuario dueño (tabla fin_acceso). La base lo exige igual con RLS.
   $("navFinanzas").style.display = "none";
+  $("navMisPend").style.display = "none";
   sb.rpc("fin_es_dueno").then(({ data }) => {
     window.finEsDueno = data === true;
     $("navFinanzas").style.display = window.finEsDueno ? "flex" : "none";
+    $("navMisPend").style.display = window.finEsDueno ? "flex" : "none";
   });
   $("btnSincronizarHoraTodos").style.display = perfil.rol === "admin" ? "inline-block" : "none";
 
@@ -986,7 +988,7 @@ function cancelarEdicionEquipo() {
   $("eqRentingInicio").value = "";
   $("eqRentingFin").value = "";
   actualizarVisibilidadCamposRenting();
-  $("equipoFormTitulo").textContent = "Registrar equipo";
+  $("equipoFormTitulo").textContent = "✍️ Registrar un equipo a mano";
   $("btnGuardarEquipo").textContent = "Guardar equipo";
   $("btnCancelarEdicionEquipo").style.display = "none";
   $("equipoError").textContent = "";
@@ -1145,7 +1147,8 @@ async function cargarEquipos() {
       $("eqRentingInicio").value = r.renting_inicio || "";
       $("eqRentingFin").value = r.renting_fin || "";
       actualizarVisibilidadCamposRenting();
-      $("equipoFormTitulo").textContent = "Editar equipo";
+      $("equipoFormTitulo").textContent = "✏️ Editar equipo";
+      $("equipoFormBox").open = true;
       $("btnGuardarEquipo").textContent = "Guardar cambios";
       $("btnCancelarEdicionEquipo").style.display = "inline-block";
       $("equipoError").textContent = "";
@@ -1749,76 +1752,132 @@ function cancelarEdicionCred() {
   credEditandoId = null;
   $("credServicio").value = ""; $("credUsuario").value = ""; $("credPassword").value = ""; $("credNotas").value = "";
   $("credPassword").placeholder = "";
-  $("credFormTitulo").textContent = "Nueva credencial";
-  $("btnGuardarCredencial").textContent = "Guardar credencial";
-  $("btnCancelarEdicionCred").style.display = "none";
+  $("credPassword").type = "password";
+  $("credFormTitulo").textContent = "Nueva contraseña";
+  $("btnGuardarCredencial").textContent = "Guardar";
   $("credencialError").textContent = "";
+  $("credFormBox").style.display = "none";
 }
+
+$("btnNuevaCredencial").addEventListener("click", () => {
+  if (!empresaCredActual) { toast("Selecciona una empresa primero.", true); return; }
+  cancelarEdicionCred();
+  $("credFormBox").style.display = "block";
+  $("credServicio").focus();
+});
+$("btnCredOjo").addEventListener("click", () => {
+  $("credPassword").type = $("credPassword").type === "password" ? "text" : "password";
+});
+$("btnCredGenerar").addEventListener("click", () => {
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*-_";
+  const bytes = crypto.getRandomValues(new Uint32Array(16));
+  $("credPassword").value = Array.from(bytes, (n) => letras[n % letras.length]).join("");
+  $("credPassword").type = "text";
+});
+
+function iconoCredencial(servicio) {
+  const s = (servicio || "").toLowerCase();
+  if (/correo|mail|outlook|gmail/.test(s)) return "✉️";
+  if (/wi-?fi|wifi/.test(s)) return "📶";
+  if (/router|mikrotik|fortigate|firewall|red/.test(s)) return "🌐";
+  if (/servidor|server|nas|vpn/.test(s)) return "🖥️";
+  if (/hosting|dominio|cpanel|web/.test(s)) return "🌍";
+  if (/c[aá]mara|nvr|dvr/.test(s)) return "📹";
+  if (/365|office|microsoft|teams/.test(s)) return "🟦";
+  if (/impresora/.test(s)) return "🖨️";
+  return "🔑";
+}
+
+// Copia la contraseña sin mostrarla en pantalla (también queda registrado).
+async function copiarPassword(tabla, id, btn) {
+  btn.disabled = true;
+  const { data, error } = await sb.rpc("ver_password", { p_tabla: tabla, p_id: id });
+  btn.disabled = false;
+  if (error) { toast("No se pudo copiar: " + error.message, true); return; }
+  try { await navigator.clipboard.writeText(data || ""); toast("Contraseña copiada. Pégala donde la necesites."); }
+  catch (_e) { toast("Tu navegador no dejó copiar. Usa \"ver\".", true); }
+}
+
+let credencialesCache = [];
 $("btnCancelarEdicionCred").addEventListener("click", cancelarEdicionCred);
 
 async function cargarCredenciales() {
-  const tbody = $("tablaCredenciales");
-  tbody.innerHTML = "";
-  if (!empresaCredActual) { $("credencialesEmpty").style.display = "block"; $("credencialesEmpty").textContent = "Selecciona una empresa arriba."; return; }
-
+  credencialesCache = [];
+  if (!empresaCredActual) { pintarCredenciales(); return; }
   const { data, error } = await sb
-    .from("credenciales").select("*")
+    .from("credenciales").select("id, empresa_id, servicio, usuario, notas, created_at, password_cifrada")
     .eq("empresa_id", empresaCredActual)
-    .order("created_at", { ascending: false });
-
-  if (error) { toast("Error al cargar credenciales: " + error.message, true); return; }
-
-  $("credencialesEmpty").style.display = (data && data.length) ? "none" : "block";
-  $("credencialesEmpty").textContent = "Sin credenciales para esta empresa todavía.";
-
-  (data || []).forEach((r) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>${escapeHtml(r.servicio)}</td><td>${escapeHtml(r.usuario)}</td>
-      <td class="pw-cell">
-        <span class="pw-value" data-pw-tabla="credenciales" data-pw-id="${escapeAttr(r.id)}">${r.password_cifrada ? "••••••••" : "—"}</span>
-        ${r.password_cifrada ? '<button class="reveal-btn" data-toggle-pw type="button">ver</button>' : ""}
-      </td>
-      <td>${escapeHtml(r.notas)}</td>
-      <td class="actions-cell">
-        <button class="icon-btn" data-editar-cred="${r.id}">Editar</button>
-        ${perfil.rol === "admin" ? `<button class="icon-btn danger" data-borrar-cred="${r.id}">Borrar</button>` : ""}
-      </td>`;
-    tbody.appendChild(tr);
-    tr.dataset.credJson = JSON.stringify(r);
-  });
-
-  tbody.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
-    btn.addEventListener("click", () => alternarPassword(btn));
-  });
-
-  tbody.querySelectorAll("[data-editar-cred]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const r = JSON.parse(b.closest("tr").dataset.credJson);
-      credEditandoId = r.id;
-      $("credServicio").value = r.servicio || "";
-      $("credUsuario").value = r.usuario || "";
-      $("credPassword").value = "";
-      $("credPassword").placeholder = "Deja en blanco para no cambiarla";
-      $("credNotas").value = r.notas || "";
-      $("credFormTitulo").textContent = "Editar credencial";
-      $("btnGuardarCredencial").textContent = "Guardar cambios";
-      $("btnCancelarEdicionCred").style.display = "inline-block";
-      $("credencialError").textContent = "";
-    });
-  });
-
-  document.querySelectorAll("[data-borrar-cred]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      if (!confirm("¿Borrar esta credencial?")) return;
-      const { error } = await sb.from("credenciales").delete().eq("id", b.dataset.borrarCred);
-      if (error) { toast("Error al borrar: " + error.message, true); return; }
-      if (credEditandoId === b.dataset.borrarCred) cancelarEdicionCred();
-      await cargarCredenciales();
-      await cargarEmpresas();
-    });
-  });
+    .order("servicio", { ascending: true });
+  if (error) { toast("Error al cargar contraseñas: " + error.message, true); return; }
+  credencialesCache = (data || []).map((r) => ({ ...r, tiene_password: !!r.password_cifrada, password_cifrada: undefined }));
+  pintarCredenciales();
 }
+
+function pintarCredenciales() {
+  const cont = $("listaCredenciales");
+  const vacio = $("credencialesEmpty");
+  cont.innerHTML = "";
+  if (!empresaCredActual) { vacio.style.display = "block"; vacio.textContent = "Selecciona una empresa arriba."; return; }
+  const q = ($("credBuscar").value || "").trim().toLowerCase();
+  const filas = q ? credencialesCache.filter((r) => [r.servicio, r.usuario, r.notas].some((v) => (v || "").toLowerCase().includes(q))) : credencialesCache;
+  vacio.style.display = filas.length ? "none" : "block";
+  vacio.textContent = q ? "Nada coincide con la búsqueda." : "Sin contraseñas para esta empresa todavía. Toca \"+ Nueva contraseña\".";
+  cont.innerHTML = filas.map((r) => `
+    <div class="cred-item">
+      <div class="cred-top"><span class="cred-icono">${iconoCredencial(r.servicio)}</span><span class="cred-servicio">${escapeHtml(r.servicio)}</span></div>
+      ${r.usuario ? `<div class="cred-fila"><span class="cf-et">Usuario</span><span class="cf-val">${escapeHtml(r.usuario)}</span><button class="icon-btn" type="button" data-copiar-usuario="${escapeAttr(r.id)}">Copiar</button></div>` : ""}
+      <div class="cred-fila"><span class="cf-et">Contraseña</span>
+        <span class="cf-val pw-value" data-pw-tabla="credenciales" data-pw-id="${escapeAttr(r.id)}">${r.tiene_password ? "••••••••" : "—"}</span>
+        ${r.tiene_password ? `<button class="reveal-btn" data-toggle-pw type="button">ver</button><button class="icon-btn" type="button" data-copiar-pw="${escapeAttr(r.id)}">Copiar</button>` : ""}
+      </div>
+      ${r.notas ? `<div class="cred-notas">${escapeHtml(r.notas)}</div>` : ""}
+      <div class="cred-acc">
+        <button class="icon-btn" type="button" data-editar-cred="${escapeAttr(r.id)}">Editar</button>
+        ${perfil.rol === "admin" ? `<button class="icon-btn danger" type="button" data-borrar-cred="${escapeAttr(r.id)}">Borrar</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+$("credBuscar").addEventListener("input", pintarCredenciales);
+
+$("listaCredenciales").addEventListener("click", async (e) => {
+  const ver = e.target.closest("[data-toggle-pw]");
+  if (ver) { alternarPassword(ver); return; }
+  const cp = e.target.closest("[data-copiar-pw]");
+  if (cp) { copiarPassword("credenciales", cp.dataset.copiarPw, cp); return; }
+  const cu = e.target.closest("[data-copiar-usuario]");
+  if (cu) {
+    const r = credencialesCache.find((x) => x.id === cu.dataset.copiarUsuario);
+    try { await navigator.clipboard.writeText(r?.usuario || ""); toast("Usuario copiado."); } catch (_e) { toast("No se pudo copiar.", true); }
+    return;
+  }
+  const ed = e.target.closest("[data-editar-cred]");
+  if (ed) {
+    const r = credencialesCache.find((x) => x.id === ed.dataset.editarCred);
+    if (!r) return;
+    credEditandoId = r.id;
+    $("credServicio").value = r.servicio || "";
+    $("credUsuario").value = r.usuario || "";
+    $("credPassword").value = "";
+    $("credPassword").placeholder = r.tiene_password ? "Deja en blanco para no cambiarla" : "";
+    $("credNotas").value = r.notas || "";
+    $("credFormTitulo").textContent = "Editar: " + (r.servicio || "contraseña");
+    $("btnGuardarCredencial").textContent = "Guardar cambios";
+    $("credencialError").textContent = "";
+    $("credFormBox").style.display = "block";
+    $("credFormBox").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const bo = e.target.closest("[data-borrar-cred]");
+  if (bo) {
+    if (!confirm("¿Borrar esta contraseña? No se puede deshacer.")) return;
+    const { error } = await sb.from("credenciales").delete().eq("id", bo.dataset.borrarCred);
+    if (error) { toast("Error al borrar: " + error.message, true); return; }
+    if (credEditandoId === bo.dataset.borrarCred) cancelarEdicionCred();
+    await cargarCredenciales();
+    await cargarEmpresas();
+  }
+});
 
 $("btnExportarCredenciales").addEventListener("click", async () => {
   if (!empresaCredActual) { toast("Selecciona una empresa primero.", true); return; }

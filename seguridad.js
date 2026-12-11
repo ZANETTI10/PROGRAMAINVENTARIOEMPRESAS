@@ -285,68 +285,94 @@ function pintarResumenSeguridad() {
     <div class="dash-resumen-item dr-muted"><div class="dr-icon">○</div><span class="dr-num">${c.sin_reporte + c.sin_datos}</span><span class="dr-label">Sin vigilancia</span></div>`;
   $("segResumen").style.display = "grid";
 
+  const conAgente = segEquipos.filter((r) => r.origen === "agente").length;
+  const problemas = c.riesgo + c.advertencia + c.sin_reporte;
+  const v = $("segVeredicto");
+  v.className = "seg-veredicto " + (c.riesgo ? "sv-bad" : problemas ? "sv-warn" : "sv-ok");
+  v.innerHTML = c.riesgo
+    ? `<span class="sv-icono">⛔</span><div><strong>${c.riesgo} equipo${c.riesgo === 1 ? " está" : "s están"} en riesgo</strong>Revisa "Qué hacer ahora": arriba está lo más urgente.</div>`
+    : problemas
+      ? `<span class="sv-icono">⚠️</span><div><strong>Todo está protegido, pero hay ${problemas} cosa${problemas === 1 ? "" : "s"} por mejorar</strong>Nada urgente: puedes resolverlo en la próxima visita.</div>`
+      : `<span class="sv-icono">✅</span><div><strong>Todo bien</strong>Los ${conAgente} equipos vigilados están protegidos.</div>`;
+  v.style.display = "flex";
+
   const punto = $("navSeguridadAlerta");
   if (punto) punto.style.display = c.riesgo > 0 ? "inline-block" : "none";
 }
 
+// Traduce cada problema técnico a "qué es" y "qué hacer", en palabras simples.
+function tipoProblemaSeguridad(motivo, nivel) {
+  const m = (motivo || "").toLowerCase();
+  if (nivel === "sin_reporte") return { clave: "sin_reporte", grave: false, titulo: "Equipos que no se reportan hace más de 2 días", hacer: "Puede estar apagado, sin internet o formateado. Si ya no existe, dalo de baja en el Dashboard." };
+  if (m.includes("amenaza")) return { clave: "amenazas", grave: true, titulo: "Virus o amenazas sin eliminar", hacer: "Abre el equipo y usa \"Eliminar amenazas\", después un análisis completo." };
+  if (m.includes("protección") || m.includes("tiempo real") || m.includes("antivirus")) return { clave: "antivirus", grave: true, titulo: "Antivirus apagado o sin protección", hacer: "Abre el equipo y usa \"Activar protección\". Si vuelve a pasar, revisa quién lo apaga." };
+  if (m.includes("firma")) return { clave: "firmas", grave: false, titulo: "Antivirus desactualizado", hacer: "Abre el equipo y usa \"Actualizar firmas\"." };
+  if (m.includes("firewall")) return { clave: "firewall", grave: false, titulo: "Firewall de Windows apagado", hacer: "En el equipo: Seguridad de Windows → Firewall → prender en las redes privada y pública." };
+  if (m.includes("actualizaciones")) return { clave: "windows_update", grave: false, titulo: "Windows sin actualizar hace meses", hacer: "En la visita: Configuración → Windows Update → buscar e instalar, y reiniciar. Si no deja, revisar espacio en disco." };
+  if (m.includes("disco")) return { clave: "disco", grave: false, titulo: "Disco casi lleno", hacer: "Liberar espacio (temporales, descargas) o cambiar el disco." };
+  return { clave: "otro:" + m.slice(0, 40), grave: nivel === "riesgo", titulo: motivo || "Revisar equipo", hacer: "Abre el equipo para ver el detalle." };
+}
+
 function pintarEmpresasSeguridad() {
   const esAdmin = perfil.rol === "admin";
-  const tarjetas = empresas.map((emp) => {
+  const filas = empresas.map((emp) => {
     const eqs = segEquipos.filter((r) => r.empresa_id === emp.id);
     if (!eqs.length) return "";
     const c = contarNiveles(eqs);
     const conAgente = eqs.filter((r) => r.origen === "agente");
     const viejos = conAgente.filter((r) => r.agente_version !== VERSION_AGENTE_ACTUAL);
-    const nivelEmpresa = c.riesgo ? "riesgo" : (c.advertencia || c.sin_reporte ? "advertencia" : (c.protegido ? "protegido" : "sin_datos"));
-    const n = NIVELES_SEG[nivelEmpresa];
+    const color = c.riesgo ? "var(--danger)" : (c.advertencia || c.sin_reporte) ? "var(--warn)" : c.protegido ? "var(--ok)" : "var(--text-faint)";
+    const pendientes = c.riesgo + c.advertencia + c.sin_reporte;
+    const texto = !conAgente.length
+      ? "Sin agente instalado: no se está vigilando."
+      : pendientes
+        ? `${c.protegido} de ${conAgente.length} equipos bien · ${pendientes} por revisar${c.riesgo ? ` (${c.riesgo} en riesgo)` : ""}`
+        : `Los ${conAgente.length} equipos vigilados están bien.`;
     const auto = emp.seguridad_auto !== false;
     return `
-      <div class="card seg-empresa">
-        <div class="seg-empresa-head">
-          <h3 style="margin:0;">${escapeHtml(emp.nombre)}</h3>
-          <span class="pill ${n.pill}">${n.icono} ${n.etiqueta}</span>
-        </div>
-        <div class="seg-conteos">
-          <span><strong>${c.protegido}</strong> protegidos</span>
-          <span><strong>${c.advertencia}</strong> con advertencia</span>
-          <span><strong>${c.riesgo}</strong> en riesgo</span>
-          <span><strong>${c.sin_reporte + c.sin_datos}</strong> sin vigilancia</span>
-        </div>
-        <p class="sub" style="margin:8px 0 12px;">${conAgente.length} de ${eqs.length} equipos tienen el agente instalado.</p>
-        <label class="seg-auto">
-          <input type="checkbox" data-seg-auto="${emp.id}" ${auto ? "checked" : ""} ${esAdmin ? "" : "disabled"} />
-          <span>Respuesta automática <span class="sub">— si apagan la protección, las firmas se quedan viejas o queda una amenaza sin resolver, el agente lo corrige solo y lo deja anotado.</span></span>
-        </label>
-        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
-          <button class="btn-secondary" style="width:auto;" data-seg-informe="${emp.id}" type="button">Informe para el cliente</button>
-          ${viejos.length ? `<button class="btn-secondary" style="width:auto;" data-seg-actualizar="${emp.id}" type="button">Actualizar ${viejos.length} agente${viejos.length === 1 ? "" : "s"}</button>` : ""}
-        </div>
+      <div class="seg-emp">
+        <span class="se-punto" style="background:${color};"></span>
+        <span class="se-nombre">${escapeHtml(emp.nombre)}</span>
+        <span class="se-texto">${escapeHtml(texto)}${eqs.length > conAgente.length ? ` <span class="sub">· ${eqs.length - conAgente.length} sin agente</span>` : ""}</span>
+        <span class="se-acc">
+          <label class="sub" style="display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; cursor:pointer;" title="Si apagan el antivirus, las firmas se quedan viejas o queda una amenaza, el agente lo corrige solo y lo deja anotado.">
+            <input type="checkbox" data-seg-auto="${escapeAttr(emp.id)}" ${auto ? "checked" : ""} ${esAdmin ? "" : "disabled"} style="width:16px; height:16px; margin:0;" /> Corrige solo</label>
+          <button class="icon-btn" data-seg-informe="${escapeAttr(emp.id)}" type="button">Informe</button>
+          ${viejos.length ? `<button class="icon-btn" data-seg-actualizar="${escapeAttr(emp.id)}" type="button">Actualizar ${viejos.length} agente${viejos.length === 1 ? "" : "s"}</button>` : ""}
+        </span>
       </div>`;
   }).join("");
-  $("segEmpresas").innerHTML = tarjetas || `<p class="empty-state">Todavía no hay equipos registrados. Instala el agente desde Inventario para empezar a vigilar.</p>`;
+  $("segEmpresas").innerHTML = filas || `<p class="empty-state">Todavía no hay equipos registrados. Instala el agente desde Inventario para empezar a vigilar.</p>`;
 }
 
 function pintarAtencionSeguridad() {
-  const orden = { riesgo: 0, sin_reporte: 1, advertencia: 2 };
-  const filas = segEquipos
-    .map((r) => ({ r, est: estadoSeguridadEquipo(r) }))
-    .filter((x) => x.est.nivel in orden)
-    .sort((a, b) => orden[a.est.nivel] - orden[b.est.nivel]);
-
-  $("segAtencionEmpty").style.display = filas.length ? "none" : "block";
-  $("segAtencionWrap").style.display = filas.length ? "block" : "none";
-  $("tablaSegAtencion").innerHTML = filas.map(({ r, est }) => {
-    const n = NIVELES_SEG[est.nivel];
-    const motivos = est.nivel === "sin_reporte" ? [est.motivo] : (r.seguridad.motivos || []);
-    return `<tr>
-      <td><span class="pill ${n.pill}">${n.icono} ${n.etiqueta}</span></td>
-      <td>${escapeHtml((empresas.find((e) => e.id === r.empresa_id) || {}).nombre || "")}</td>
-      <td>${escapeHtml(r.nombre_red || "")}</td>
-      <td>${escapeHtml(r.responsable || "")}</td>
-      <td>${motivos.map(escapeHtml).join("<br>")}</td>
-      <td class="actions-cell"><button class="icon-btn" data-seg-detalle="${r.id}">Detalle</button><button class="icon-btn" data-seg-ficha="${r.id}">Ficha</button></td>
-    </tr>`;
-  }).join("");
+  const grupos = new Map();
+  segEquipos.forEach((r) => {
+    const est = estadoSeguridadEquipo(r);
+    if (!["riesgo", "advertencia", "sin_reporte"].includes(est.nivel)) return;
+    const motivos = est.nivel === "sin_reporte" ? [est.motivo] : ((r.seguridad && r.seguridad.motivos) || [est.motivo]);
+    motivos.forEach((mot) => {
+      const t = tipoProblemaSeguridad(mot, est.nivel);
+      if (!grupos.has(t.clave)) grupos.set(t.clave, { ...t, equipos: [] });
+      const g = grupos.get(t.clave);
+      if (est.nivel === "riesgo") g.grave = true;
+      if (!g.equipos.some((x) => x.r.id === r.id)) g.equipos.push({ r, detalle: mot });
+    });
+  });
+  const lista = [...grupos.values()].sort((a, b) => (b.grave - a.grave) || (b.equipos.length - a.equipos.length));
+  $("segTareasEmpty").style.display = lista.length ? "none" : "block";
+  const nombreEmp = (id) => (empresas.find((e) => e.id === id) || {}).nombre || "";
+  $("segTareas").innerHTML = lista.map((g, i) => `
+    <details class="seg-tarea ${g.grave ? "st-bad" : "st-warn"}" ${i === 0 ? "open" : ""}>
+      <summary>
+        <span class="st-num">${g.equipos.length}</span>
+        <div><div class="st-titulo">${g.grave ? "⛔ " : ""}${escapeHtml(g.titulo)}</div><div class="st-hacer">👉 ${escapeHtml(g.hacer)}</div></div>
+      </summary>
+      <ul>${g.equipos.map(({ r, detalle }) => `
+        <li><span><strong>${escapeHtml(nombreEmp(r.empresa_id))}</strong> · ${escapeHtml(r.nombre_red || "Equipo")}${r.responsable ? ` <span class="sub">(${escapeHtml(r.responsable)})</span>` : ""}<br><span class="sub">${escapeHtml(detalle || "")}</span></span>
+          <span><button class="icon-btn" data-seg-detalle="${escapeAttr(r.id)}" type="button">Abrir equipo</button><button class="icon-btn" data-seg-ficha="${escapeAttr(r.id)}" type="button">Ficha</button></span></li>`).join("")}
+      </ul>
+    </details>`).join("");
 }
 
 $("btnActualizarSeguridad").addEventListener("click", cargarSeguridad);
