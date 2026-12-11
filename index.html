@@ -359,6 +359,9 @@ button:active { transform: translateY(1px); }
 .inv-plegable > summary::after { content:" ▾"; color:var(--accent); }
 .inv-plegable[open] > summary::after { content:" ▴"; }
 .inv-sub > summary { cursor:pointer; color:var(--accent); font-weight:600; font-size:0.88rem; }
+.fin-siigo-estado { margin-top:12px; padding:10px 14px; border-radius:10px; border:1px solid var(--border); font-size:0.9rem; }
+.fin-siigo-estado.ok { border-color:rgba(52,211,153,0.4); background:rgba(52,211,153,0.06); }
+.fin-siigo-estado.no { border-color:rgba(251,191,36,0.4); background:rgba(251,191,36,0.06); }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -1388,6 +1391,7 @@ body.ficha-abierta { overflow: hidden; }
         <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnGasto" type="button">+ Gasto</button>
         <button class="btn-secondary" id="finBtnPago" type="button">+ Me pagué</button>
         <button class="btn-secondary" id="finBtnExtra" type="button">+ Extra por cobrar</button>
+        <button class="btn-secondary" id="finBtnContador" type="button">Excel para el contador</button>
       </div>
 
       <div class="card fin-borradores">
@@ -1396,7 +1400,20 @@ body.ficha-abierta { overflow: hidden; }
           <p class="sub" style="margin:4px 0 0;">Borradores con el contrato de cada cliente y sus extras pendientes. Revisa, ajusta y aprueba: las aprobadas quedan listas para emitir en Siigo el 10.</p></div>
           <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnPrepararBorradores" type="button">Preparar borradores del mes</button>
         </div>
-        <div id="finBorradoresResumen" class="sub" style="margin-top:12px;"></div>
+        <div id="finSiigoEstado" class="fin-siigo-estado"></div>
+        <div id="finSiigoConfig" class="fin-pago-form" style="display:none;">
+          <h4 style="margin:0 0 10px;">Configurar Siigo (una sola vez)</h4>
+          <div class="form-grid">
+            <div><label for="finSiigoDoc">Tipo de documento</label><select id="finSiigoDoc"></select></div>
+            <div><label for="finSiigoPago">Forma de pago</label><select id="finSiigoPago"></select></div>
+            <div><label for="finSiigoVendedor">Vendedor</label><select id="finSiigoVendedor"></select></div>
+          </div>
+          <button class="btn-primary" style="width:auto; margin-top:12px;" id="finSiigoGuardar" type="button">Guardar configuración</button>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <div id="finBorradoresResumen" class="sub"></div>
+          <button class="btn-primary" style="width:auto; margin-top:0; display:none;" id="finBtnEmitirAprobadas" type="button">Emitir aprobadas en Siigo</button>
+        </div>
         <div id="finBorradores" style="margin-top:8px;"></div>
       </div>
 
@@ -2010,10 +2027,10 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612111831"></script>
-<script src="app.js?v=202612111831"></script>
-<script src="seguridad.js?v=202612111831"></script>
-<script src="finanzas.js?v=202612111831"></script>
-<script src="mispendientes.js?v=202612111831"></script>
+<script src="config.js?v=202612111842"></script>
+<script src="app.js?v=202612111842"></script>
+<script src="seguridad.js?v=202612111842"></script>
+<script src="finanzas.js?v=202612111842"></script>
+<script src="mispendientes.js?v=202612111842"></script>
 </body>
 </html>

@@ -393,17 +393,97 @@ async function finCargarHistorico() {
 }
 
 // ---------- Borradores de facturas del mes ----------
+// ---------- Conexión con Siigo ----------
+let finSiigo = { credenciales: false, conexion: null, config_lista: false };
+const finSiigoListo = () => finSiigo.credenciales && finSiigo.conexion === "ok" && finSiigo.config_lista;
+
+async function finCargarSiigoEstado() {
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "estado" } });
+  finSiigo = (!error && data && !data.error) ? data : { credenciales: false, conexion: null, config_lista: false, fallo: error?.message || data?.error };
+  const box = $("finSiigoEstado");
+  if (finSiigoListo()) {
+    box.className = "fin-siigo-estado ok";
+    box.innerHTML = `✅ <strong>Conectado a Siigo.</strong> Las facturas aprobadas se emiten como ${finEsc(finSiigo.config?.documento_nombre || "factura electrónica")} y se envían al correo de facturación de cada cliente.`;
+  } else if (!finSiigo.credenciales) {
+    box.className = "fin-siigo-estado no";
+    box.innerHTML = `🔌 <strong>Siigo todavía no está conectado.</strong> Puedes preparar y aprobar las facturas; para emitirlas desde aquí falta guardar la clave de Siigo en Supabase.`;
+  } else if (finSiigo.conexion !== "ok") {
+    box.className = "fin-siigo-estado no";
+    box.innerHTML = `⚠️ <strong>Siigo no aceptó la clave:</strong> ${finEsc(finSiigo.conexion || finSiigo.fallo || "")}`;
+  } else {
+    box.className = "fin-siigo-estado no";
+    box.innerHTML = `⚙️ <strong>Conectado a Siigo.</strong> Falta elegir una sola vez el tipo de documento, la forma de pago y el vendedor.`;
+    finAbrirConfigSiigo();
+  }
+}
+
+async function finAbrirConfigSiigo() {
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "catalogos" } });
+  if (error || data?.error) { toast("No se pudieron traer los datos de Siigo: " + (data?.error || error.message), true); return; }
+  const opts = (lista, elegir) => {
+    const idx = Math.max(0, lista.findIndex(elegir));
+    return lista.map((x, i) => `<option value="${finEsc(x.id)}" ${i === idx ? "selected" : ""}>${finEsc(x.nombre)}</option>`).join("");
+  };
+  $("finSiigoDoc").innerHTML = opts(data.documentos || [], (d) => /electr/i.test(d.nombre) && /\b2\b|FV-2|FV - 2/i.test(d.nombre));
+  $("finSiigoPago").innerHTML = opts(data.pagos || [], (p) => /transfer/i.test(p.nombre));
+  $("finSiigoVendedor").innerHTML = opts(data.vendedores || [], (v) => /santiago|agudelo/i.test(v.nombre));
+  $("finSiigoConfig").style.display = "block";
+}
+
+$("finSiigoGuardar").addEventListener("click", async () => {
+  const sel = (id) => ({ id: $(id).value, nombre: $(id).selectedOptions[0]?.text || "" });
+  const d = sel("finSiigoDoc"), p = sel("finSiigoPago"), v = sel("finSiigoVendedor");
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: {
+    accion: "guardar_config", documento_id: d.id, documento_nombre: d.nombre, pago_id: p.id, pago_nombre: p.nombre, vendedor_id: v.id, vendedor_nombre: v.nombre,
+  } });
+  if (error || data?.error) return toast("No se pudo guardar: " + (data?.error || error.message), true);
+  toast("Configuración de Siigo guardada.");
+  $("finSiigoConfig").style.display = "none";
+  finCargarBorradores();
+});
+
+async function finEmitirBorrador(id, boton) {
+  if (boton) { boton.disabled = true; boton.textContent = "Emitiendo…"; }
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "emitir", borrador_id: id } });
+  let msg = data?.error;
+  if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_e) { /* nada */ } msg = msg || error.message; }
+  if (msg) { toast("No se emitió: " + msg, true); return false; }
+  toast(`Emitida ${data.numero} · DIAN: ${data.dian || "en proceso"} · correo: ${data.correo}`);
+  return true;
+}
+
+$("finBtnEmitirAprobadas").addEventListener("click", async () => {
+  const aprobadas = (window.finBorradoresCache || []).filter((b) => b.estado === "aprobado");
+  if (!aprobadas.length) return;
+  const total = aprobadas.reduce((t, b) => t + Number(b.total), 0);
+  const lista = aprobadas.map((b) => `• ${b.cliente}: ${finPeso(b.total)} → ${b.correo_facturacion}`).join("\n");
+  if (!window.confirm(`¿Emitir ${aprobadas.length} factura(s) electrónica(s) en Siigo por ${finPeso(total)}?\n\n${lista}\n\nSe envían a la DIAN y al correo de cada cliente. No se puede deshacer (solo con nota crédito).`)) return;
+  const b = $("finBtnEmitirAprobadas"); b.disabled = true;
+  let ok = 0;
+  for (const x of aprobadas) { if (await finEmitirBorrador(x.id)) ok++; }
+  b.disabled = false;
+  toast(`Listo: ${ok} de ${aprobadas.length} emitida(s).`, ok !== aprobadas.length);
+  cargarFinanzas();
+});
+
 async function finCargarBorradores() {
+  finCargarSiigoEstado();
   const mes = `${finMes}-01`;
   const [{ data: res }, { data: lineas }] = await Promise.all([
     sb.from("fin_borradores_resumen").select("*").eq("mes_servicio", mes).neq("estado", "descartado").order("cliente"),
     sb.from("fin_borrador_lineas").select("id, borrador_id, descripcion, cantidad, valor_unitario, es_base, fin_borradores!inner(mes_servicio)").eq("fin_borradores.mes_servicio", mes),
   ]);
   const borradores = res || [];
+  window.finBorradoresCache = borradores;
   const porBorrador = new Map();
   (lineas || []).forEach((l) => { if (!porBorrador.has(l.borrador_id)) porBorrador.set(l.borrador_id, []); porBorrador.get(l.borrador_id).push(l); });
   const total = borradores.reduce((t, b) => t + Number(b.total), 0);
   const aprobados = borradores.filter((b) => b.estado === "aprobado").length;
+  const be = $("finBtnEmitirAprobadas");
+  be.style.display = aprobados ? "inline-block" : "none";
+  be.disabled = !finSiigoListo();
+  be.title = finSiigoListo() ? "" : "Primero conecta Siigo";
+  be.textContent = `Emitir ${aprobados} aprobada${aprobados === 1 ? "" : "s"} en Siigo`;
   $("finBorradoresResumen").textContent = borradores.length
     ? `${borradores.length} factura${borradores.length === 1 ? "" : "s"} por ${finPeso(total)} · ${aprobados} aprobada${aprobados === 1 ? "" : "s"}`
     : "Todavía no hay borradores para este mes. Toca \"Preparar borradores del mes\".";
@@ -417,9 +497,15 @@ async function finCargarBorradores() {
           <strong style="font-size:1.05rem;">${finPeso(b.total)}</strong>
           ${editable
             ? `<button class="icon-btn" data-fin-bor-aprobar="${finEsc(b.id)}" type="button">✓ Aprobar</button><button class="icon-btn danger" data-fin-bor-descartar="${finEsc(b.id)}" type="button">Descartar</button>`
-            : b.estado === "aprobado" ? `<span class="pill pill-ok">Aprobada</span><button class="icon-btn" data-fin-bor-reabrir="${finEsc(b.id)}" type="button">Cambiar</button>` : `<span class="pill">${finEsc(b.estado)}</span>`}
+            : b.estado === "aprobado"
+              ? `<span class="pill pill-ok">Aprobada</span><button class="icon-btn" data-fin-bor-reabrir="${finEsc(b.id)}" type="button">Cambiar</button>${finSiigoListo() ? `<button class="icon-btn" data-fin-bor-emitir="${finEsc(b.id)}" type="button">Emitir ahora</button>` : ""}`
+              : b.estado === "emitido"
+                ? `<span class="pill pill-ok">${finEsc(b.factura_numero || "Emitida")}</span><span class="sub">DIAN: ${finEsc(b.dian_estado || "en proceso")} · correo: ${finEsc(b.correo_estado || "—")}</span><button class="icon-btn" data-fin-bor-verificar="${finEsc(b.factura_id)}" type="button">Verificar</button>`
+                : b.estado === "emitiendo" ? `<span class="pill pill-warn">Emitiendo…</span>`
+                : `<span class="pill pill-bad">${finEsc(b.estado)}</span>`}
         </div>
       </div>
+      ${b.error ? `<div class="sub" style="color:var(--danger); margin-top:6px;">⚠️ ${finEsc(b.error)}</div>` : ""}
       <table><tbody>${ls.map((l) => `<tr>
         <td style="white-space:normal;">${finEsc(l.descripcion)}${Number(l.cantidad) !== 1 ? ` ×${finEsc(l.cantidad)}` : ""}</td>
         <td style="text-align:right; width:170px;">${editable && l.es_base
@@ -456,7 +542,21 @@ $("finBorradores").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   let error = null;
-  if (b.dataset.finBorAprobar) {
+  if (b.dataset.finBorEmitir) {
+    const x = (window.finBorradoresCache || []).find((y) => y.id === b.dataset.finBorEmitir);
+    if (!x || !window.confirm(`¿Emitir la factura de ${x.cliente} por ${finPeso(x.total)} en Siigo?\n\nSe envía a la DIAN y a ${x.correo_facturacion}. No se puede deshacer.`)) return;
+    await finEmitirBorrador(x.id, b);
+    cargarFinanzas();
+    return;
+  } else if (b.dataset.finBorVerificar) {
+    b.disabled = true;
+    const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "verificar", factura_id: b.dataset.finBorVerificar } });
+    b.disabled = false;
+    if (error || data?.error) return toast("No se pudo verificar: " + (data?.error || error.message), true);
+    toast(`${data.numero}: DIAN ${data.dian || "sin dato"} · correo ${data.correo || "sin dato"}`);
+    finCargarBorradores();
+    return;
+  } else if (b.dataset.finBorAprobar) {
     ({ error } = await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", b.dataset.finBorAprobar).eq("estado", "borrador"));
     if (!error) toast("Aprobada: queda lista para emitir.");
   } else if (b.dataset.finBorReabrir) {
@@ -470,6 +570,26 @@ $("finBorradores").addEventListener("click", async (e) => {
   } else return;
   if (error) return toast("No se pudo: " + error.message, true);
   finCargarBorradores();
+});
+
+// ---------- Excel para el contador ----------
+$("finBtnContador").addEventListener("click", async () => {
+  if (typeof XLSX === "undefined") return toast("No cargó el generador de Excel.", true);
+  const { desde, hasta } = finRangoMes(finMes);
+  const anio = Number(finMes.slice(0, 4));
+  const [fac, pagos, gastos, ret] = await Promise.all([
+    sb.from("fin_facturas").select("numero, fecha, total, estado, pagada, fecha_pago, correo_enviado_a, dian_estado, cufe, fin_clientes(nombre_siigo, nit)").gte("fecha", desde).lt("fecha", hasta).order("numero"),
+    sb.from("fin_pagos_recibidos").select("fecha, valor_recibido, retefuente, reteica, reteiva, otros_descuentos, referencia, certificado_recibido, fin_facturas(numero, fin_clientes(nombre_siigo, nit))").gte("fecha", desde).lt("fecha", hasta).order("fecha"),
+    sb.from("fin_gastos").select("fecha, tipo, categoria, proveedor, descripcion, valor").gte("fecha", desde).lt("fecha", hasta).order("fecha"),
+    sb.from("fin_retenciones_anio").select("*").eq("anio", anio),
+  ]);
+  const libro = XLSX.utils.book_new();
+  const hoja = (nombre, filas) => XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filas.length ? filas : [{ "": "Sin datos" }]), nombre);
+  hoja("Facturas", (fac.data || []).map((f) => ({ Factura: f.numero, Fecha: f.fecha, Cliente: f.fin_clientes?.nombre_siigo, NIT: f.fin_clientes?.nit, Total: Number(f.total), Estado: f.estado, Pagada: f.pagada ? "Sí" : "No", "Fecha pago": f.fecha_pago, "Enviada a": f.correo_enviado_a, DIAN: f.dian_estado, CUFE: f.cufe })));
+  hoja("Pagos recibidos", (pagos.data || []).map((p) => ({ Fecha: p.fecha, Factura: p.fin_facturas?.numero, Cliente: p.fin_facturas?.fin_clientes?.nombre_siigo, NIT: p.fin_facturas?.fin_clientes?.nit, "Llegó al banco": Number(p.valor_recibido), Retefuente: Number(p.retefuente), ReteICA: Number(p.reteica), ReteIVA: Number(p.reteiva), Descuentos: Number(p.otros_descuentos), Referencia: p.referencia, "Certificado recibido": p.certificado_recibido ? "Sí" : "No" })));
+  hoja("Gastos", (gastos.data || []).map((g) => ({ Fecha: g.fecha, Tipo: FIN_TIPOS_GASTO[g.tipo] || g.tipo, Categoría: g.categoria, Proveedor: g.proveedor, Descripción: g.descripcion, Valor: Number(g.valor) })));
+  hoja(`Retenciones ${anio}`, (ret.data || []).map((r) => ({ Cliente: r.cliente, Retefuente: Number(r.retefuente), ReteICA: Number(r.reteica), ReteIVA: Number(r.reteiva), "Falta certificado": r.falta_certificado ? "Sí" : "No" })));
+  XLSX.writeFile(libro, `SAG Tech - contabilidad ${finMes}.xlsx`);
 });
 
 // ---------- Formularios rápidos ----------
