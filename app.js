@@ -239,7 +239,9 @@ async function cargarDashboard() {
     return;
   }
 
-  let items = data.empresas || [];
+  // Solo las empresas marcadas para el Dashboard (se eligen con "⚙ Elegir empresas").
+  const ocultasDash = new Set(empresas.filter((e) => e.en_dashboard === false).map((e) => e.id));
+  let items = (data.empresas || []).filter((it) => !ocultasDash.has(it.empresa_id));
 
   // Estado de los servidores vigilados de cada empresa: esto SÍ hizo
   // ping en vivo a cada uno (vía el router de esa empresa) justo ahora,
@@ -394,10 +396,12 @@ async function cargarEquiposStale() {
     .lt("actualizado_en", limite)
     .order("actualizado_en", { ascending: true });
 
-  if (error || !data || data.length === 0) { wrap.style.display = "none"; lista.innerHTML = ""; return; }
+  const ocultasDash = new Set(empresas.filter((e) => e.en_dashboard === false).map((e) => e.nombre));
+  const filas = (data || []).filter((r) => !ocultasDash.has(r.empresas?.nombre));
+  if (error || filas.length === 0) { wrap.style.display = "none"; lista.innerHTML = ""; return; }
 
   wrap.style.display = "block";
-  lista.innerHTML = data.map((r) => `
+  lista.innerHTML = filas.map((r) => `
     <div class="dash-stale-item" data-equipo-id="${r.id}" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); cursor:pointer;">
       <div>
         <strong>${escapeHtml(r.nombre_red || r.serial || "Equipo")}</strong>
@@ -797,7 +801,10 @@ async function cargarEmpresas() {
   $("invEmpresaSelect").innerHTML = opciones;
   $("credEmpresaSelect").innerHTML = opciones;
   $("monEmpresaSelect").innerHTML = opciones;
-  $("repEmpresaSelect").innerHTML = opciones;
+  const ocasionales = empresas.find((e) => e.es_ocasionales);
+  $("repEmpresaSelect").innerHTML = `<option value="">Selecciona…</option>` +
+    empresas.filter((e) => !e.es_ocasionales).map((e) => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join("") +
+    (ocasionales ? `<option value="${ocasionales.id}">➕ Cliente o sitio nuevo (no está en la lista)</option>` : "");
 
   const opcionesPend = empresas.map((e) => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join("");
   $("pendEmpresa").innerHTML = `<option value="">General (sin empresa)</option>` + opcionesPend;
@@ -806,6 +813,34 @@ async function cargarEmpresas() {
   $("pendFiltroEmpresa").value = filtroPendAnterior;
 
   $("empresaFormCard").style.display = perfil.rol === "admin" ? "block" : "none";
+  $("btnElegirEmpresasDash").style.display = perfil.rol === "admin" ? "" : "none";
+  if ($("dashElegirPanel").style.display !== "none") pintarElegirEmpresasDash();
+}
+
+// ---- Elegir qué empresas salen en el Dashboard (solo admin) ----
+$("btnElegirEmpresasDash").addEventListener("click", () => {
+  const panel = $("dashElegirPanel");
+  const abrir = panel.style.display === "none";
+  panel.style.display = abrir ? "block" : "none";
+  if (abrir) pintarElegirEmpresasDash();
+});
+
+function pintarElegirEmpresasDash() {
+  $("dashElegirLista").innerHTML = empresas.map((e) => `
+    <label><input type="checkbox" data-dash-elegir="${escapeAttr(e.id)}" ${e.en_dashboard === false ? "" : "checked"} />
+      ${escapeHtml(e.es_ocasionales ? e.nombre + " (clientes ocasionales)" : e.nombre)}</label>`).join("");
+  $("dashElegirLista").querySelectorAll("[data-dash-elegir]").forEach((chk) => {
+    chk.addEventListener("change", async () => {
+      chk.disabled = true;
+      const { error } = await sb.from("empresas").update({ en_dashboard: chk.checked }).eq("id", chk.dataset.dashElegir);
+      chk.disabled = false;
+      if (error) { chk.checked = !chk.checked; toast("No se pudo guardar: " + error.message, true); return; }
+      const emp = empresas.find((x) => x.id === chk.dataset.dashElegir);
+      if (emp) emp.en_dashboard = chk.checked;
+      toast(chk.checked ? "Ahora sale en el Dashboard" : "Ya no sale en el Dashboard");
+      if (ultimoDashboardItems.length) cargarDashboard();
+    });
+  });
 }
 
 let empresaEditandoId = null;
@@ -1813,6 +1848,22 @@ async function cargarSugerenciasUsuarioReporte(empresaId) {
     .map((n) => `<option value="${escapeAttr(n)}"></option>`).join("");
 }
 
+// Clientes ocasionales: un sitio o empresa que no está en la lista se
+// guarda con su nombre en el reporte, sin crear una empresa nueva.
+function esEmpresaOcasionales(id) {
+  return !!empresas.find((e) => e.id === id && e.es_ocasionales);
+}
+async function actualizarCampoClienteOcasional() {
+  const es = esEmpresaOcasionales(empresaRepActual);
+  $("repClienteOcasionalWrap").style.display = es ? "" : "none";
+  if (!es) { $("repClienteOcasional").value = ""; return; }
+  const { data } = await sb.from("reportes_trabajo").select("cliente_ocasional")
+    .eq("empresa_id", empresaRepActual).not("cliente_ocasional", "is", null).limit(300);
+  const nombres = [...new Set((data || []).map((r) => (r.cliente_ocasional || "").trim()).filter(Boolean))]
+    .sort((x, y) => x.localeCompare(y, "es"));
+  $("repClienteOcasionalLista").innerHTML = nombres.map((n) => `<option value="${escapeAttr(n)}"></option>`).join("");
+}
+
 // Al elegir un equipo, si todavía no se escribió a quién se ayudó, se
 // propone el responsable de ese equipo.
 $("repEquipo").addEventListener("change", () => {
@@ -1870,6 +1921,7 @@ function actualizarVisibilidadPendientePago() {
 $("repEmpresaSelect").addEventListener("change", async (e) => {
   cancelarEdicionReporte();
   empresaRepActual = e.target.value || null;
+  actualizarCampoClienteOcasional();
   sincronizarEmpresaGlobal(empresaRepActual);
   actualizarVisibilidadPendientePago();
   await cargarEquiposParaReporte(empresaRepActual);
@@ -1885,6 +1937,8 @@ $("btnGuardarReporte").addEventListener("click", async () => {
   const descripcion = $("repDescripcion").value.trim();
   const tecnico = $("repTecnico").value.trim() || perfil?.nombre || emailAUsuario(sesion?.user?.email) || "";
   const usuarioAyudado = $("repUsuarioArea").value.trim();
+  const clienteOcasional = esEmpresaOcasionales(empresaRepActual) ? $("repClienteOcasional").value.trim() : "";
+  if (esEmpresaOcasionales(empresaRepActual) && !clienteOcasional) { $("reporteError").textContent = "Escribe el nombre del sitio o empresa."; $("repClienteOcasional").focus(); return; }
   if (!usuarioAyudado) { $("reporteError").textContent = "Escribe a quién le ayudaste (nombre y área)."; $("repUsuarioArea").focus(); return; }
   if (!descripcion) { $("reporteError").textContent = "Cuenta qué pasó."; $("repDescripcion").focus(); return; }
   if (!tecnico) { $("reporteError").textContent = "Indica qué técnico atendió el caso (en Más detalles)."; return; }
@@ -1910,6 +1964,7 @@ $("btnGuardarReporte").addEventListener("click", async () => {
     hora_inicio: horaInicio,
     hora_fin: $("repHoraFin").value || null,
     usuario_area: usuarioAyudado,
+    cliente_ocasional: clienteOcasional || null,
     numero_contacto: $("repNumeroContacto").value.trim() || null,
     descripcion,
     solucion: $("repSolucion").value.trim() || null,
@@ -1987,90 +2042,102 @@ function cancelarEdicionReporte() {
 }
 $("btnCancelarEdicionReporte").addEventListener("click", cancelarEdicionReporte);
 
+// Reportes ya hechos: tarjetas agrupadas por día, con buscador y "Ver más".
+let reportesCache = [];
+let reportesMostrando = 15;
+
 async function cargarReportes() {
-  const tbody = $("tablaReportes");
-  tbody.innerHTML = "";
-  if (!empresaRepActual) { $("reportesEmpty").style.display = "block"; $("reportesEmpty").textContent = "Selecciona una empresa arriba."; return; }
+  reportesCache = [];
+  reportesMostrando = 15;
+  if (!empresaRepActual) { pintarListaReportes(); return; }
 
   const { data, error } = await sb
     .from("reportes_trabajo").select("*, equipos(nombre_red, tipo_equipo, responsable), pendientes(titulo)")
     .eq("empresa_id", empresaRepActual)
     .order("fecha", { ascending: false })
-    .order("hora_inicio", { ascending: false });
+    .order("hora_inicio", { ascending: false })
+    .limit(500);
 
   if (error) { toast("Error al cargar reportes: " + error.message, true); return; }
+  reportesCache = data || [];
+  pintarListaReportes();
+}
 
-  $("reportesEmpty").style.display = (data && data.length) ? "none" : "block";
-  $("reportesEmpty").textContent = "Sin reportes para esta empresa todavía.";
-  const nombreEmpresaActual = empresas.find((e) => e.id === empresaRepActual)?.nombre || "—";
+function etiquetaDiaReporte(fecha) {
+  const hoy = fechaLocalHoy();
+  const ayer = new Date(Date.now() - 864e5);
+  ayer.setMinutes(ayer.getMinutes() - ayer.getTimezoneOffset());
+  if (fecha === hoy) return "Hoy";
+  if (fecha === ayer.toISOString().slice(0, 10)) return "Ayer";
+  const d = new Date(fecha + "T12:00:00");
+  const txt = d.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
 
-  (data || []).forEach((r) => {
-    const horario = r.hora_inicio ? r.hora_inicio.slice(0, 5) + (r.hora_fin ? " – " + r.hora_fin.slice(0, 5) : "") : "—";
-    const tr = document.createElement("tr");
+function pintarListaReportes() {
+  const cont = $("listaReportes");
+  const vacio = $("reportesEmpty");
+  const verMas = $("btnRepVerMas");
+  cont.innerHTML = "";
+  verMas.style.display = "none";
+  if (!empresaRepActual) { vacio.style.display = "block"; vacio.textContent = "Selecciona una empresa arriba."; return; }
+
+  const q = ($("repBuscar").value || "").trim().toLowerCase();
+  const filtrados = q
+    ? reportesCache.filter((r) => [r.usuario_area, r.cliente_ocasional, r.descripcion, r.solucion, r.tecnico_nombre, r.equipos?.nombre_red]
+        .some((v) => (v || "").toLowerCase().includes(q)))
+    : reportesCache;
+
+  if (!filtrados.length) {
+    vacio.style.display = "block";
+    vacio.textContent = q ? "No hay reportes que coincidan con la búsqueda." : "Todavía no hay reportes aquí.";
+    return;
+  }
+  vacio.style.display = "none";
+
+  const visibles = filtrados.slice(0, reportesMostrando);
+  let diaActual = null;
+  let html = "";
+  visibles.forEach((r) => {
+    if (r.fecha !== diaActual) { diaActual = r.fecha; html += `<div class="rep-dia">${escapeHtml(etiquetaDiaReporte(r.fecha))}</div>`; }
+    const horario = r.hora_inicio ? r.hora_inicio.slice(0, 5) + (r.hora_fin ? " – " + r.hora_fin.slice(0, 5) : "") : "";
     const nombreEquipo = r.equipos ? (r.equipos.nombre_red || r.equipos.responsable || r.equipos.tipo_equipo) : null;
-    const tareaVinculada = r.pendientes?.titulo || null;
     const fotos = Array.isArray(r.fotos) ? r.fotos : [];
-    tr.innerHTML = `
-      <td class="rep-fecha">${fmtFechaCorta(r.fecha)}<br><span class="sub">${r.tipo === "remoto" ? "Remoto" : "Presencial"} · ${horario}</span></td>
-      <td><div class="rep-quien">${escapeHtml(r.usuario_area || "—")}</div>${r.numero_contacto ? `<span class="sub">Tel: ${escapeHtml(r.numero_contacto)}</span>` : ""}${nombreEquipo ? `<br><span class="sub">Equipo: ${escapeHtml(nombreEquipo)}</span>` : ""}</td>
-      <td><div class="rep-que">${escapeHtml(r.descripcion)}</div>${r.solucion ? `<div class="rep-como">✓ ${escapeHtml(r.solucion)}</div>` : ""}${r.recomendaciones ? `<span class="sub">Recomendación: ${escapeHtml(r.recomendaciones)}</span>` : ""}${tareaVinculada ? `<br><span class="sub">Pendiente: ${escapeHtml(tareaVinculada)}</span>` : ""}</td>
-      <td>${escapeHtml(r.tecnico_nombre || "—")}</td>
-      <td>${fotos.length ? fotos.map((u) => `<a href="${escapeAttr(u)}" target="_blank" rel="noopener"><img src="${escapeAttr(u)}" alt="foto" style="width:36px;height:36px;object-fit:cover;border-radius:6px;margin-right:4px;" /></a>`).join("") : "—"}</td>
-      <td class="actions-cell">
-        <button class="icon-btn" data-editar-reporte="${r.id}">Editar</button>
-        ${perfil.rol === "admin" ? `<button class="icon-btn danger" data-borrar-reporte="${r.id}">Borrar</button>` : ""}
-      </td>`;
-    tbody.appendChild(tr);
-    tr.dataset.reporteJson = JSON.stringify(r);
+    const extras = [
+      r.numero_contacto ? "Tel: " + escapeHtml(r.numero_contacto) : "",
+      nombreEquipo ? "Equipo: " + escapeHtml(nombreEquipo) : "",
+      r.pendientes?.titulo ? "Pendiente: " + escapeHtml(r.pendientes.titulo) : "",
+    ].filter(Boolean).join(" · ");
+    html += `
+      <div class="rep-item">
+        <div class="rep-item-top">
+          <div>
+            <div class="rep-quien">${escapeHtml(r.usuario_area || "Sin persona")}${r.cliente_ocasional ? ` <span class="rep-sitio">· ${escapeHtml(r.cliente_ocasional)}</span>` : ""}</div>
+            <div class="rep-meta">${r.tipo === "remoto" ? "Remoto" : "Presencial"}${horario ? " · " + horario : ""} · ${escapeHtml(r.tecnico_nombre || "—")}</div>
+          </div>
+          <div class="rep-item-acc">
+            <button class="icon-btn" data-editar-reporte="${escapeAttr(r.id)}">Editar</button>
+            ${perfil.rol === "admin" ? `<button class="icon-btn danger" data-borrar-reporte="${escapeAttr(r.id)}">Borrar</button>` : ""}
+          </div>
+        </div>
+        <div class="rep-que">${escapeHtml(r.descripcion)}</div>
+        ${r.solucion ? `<div class="rep-como">✓ ${escapeHtml(r.solucion)}</div>` : ""}
+        ${r.recomendaciones ? `<div class="rep-extra">Recomendación: ${escapeHtml(r.recomendaciones)}</div>` : ""}
+        ${extras ? `<div class="rep-extra">${extras}</div>` : ""}
+        ${fotos.length ? `<div class="rep-fotos">${fotos.map((u) => `<a href="${escapeAttr(u)}" target="_blank" rel="noopener"><img src="${escapeAttr(u)}" alt="foto del reporte" /></a>`).join("")}</div>` : ""}
+      </div>`;
   });
+  cont.innerHTML = html;
 
-  tbody.querySelectorAll("[data-editar-reporte]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const r = JSON.parse(b.closest("tr").dataset.reporteJson);
-      reporteEditandoId = r.id;
-      $("repFecha").value = r.fecha || "";
-      $("repTipo").value = r.tipo || "presencial";
-      $("repHoraInicio").value = r.hora_inicio ? r.hora_inicio.slice(0, 5) : "";
-      $("repHoraFin").value = r.hora_fin ? r.hora_fin.slice(0, 5) : "";
-      $("repTecnico").value = r.tecnico_nombre || "";
-      await cargarEquiposParaReporte(empresaRepActual);
-      $("repEquipo").value = r.equipo_id || "";
-      await cargarPendientesParaReporte(empresaRepActual);
-      $("repPendiente").value = r.pendiente_id || "";
-      actualizarVisibilidadMarcarPendiente();
-      $("repUsuarioArea").value = r.usuario_area || "";
-      $("repNumeroContacto").value = r.numero_contacto || "";
-      $("repPendienteFacturar").checked = false;
-      $("repDescripcion").value = r.descripcion || "";
-      $("repSolucion").value = r.solucion || "";
-      $("repRecomendaciones").value = r.recomendaciones || "";
-      $("repFotos").value = "";
-      repFotosExistentes = Array.isArray(r.fotos) ? r.fotos : [];
-      $("repFotosPreview").innerHTML = repFotosExistentes
-        .map((u) => `<img src="${escapeAttr(u)}" alt="foto" style="width:48px;height:48px;object-fit:cover;border-radius:6px;" />`)
-        .join("");
-      actualizarVisibilidadPendientePago();
-      $("repMontoPendiente").value = r.monto_pendiente ?? "";
-      $("repFormTitulo").textContent = "Editar reporte";
-      $("btnGuardarReporte").textContent = "Guardar cambios";
-      $("btnCancelarEdicionReporte").style.display = "inline-block";
-      $("reporteError").textContent = "";
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
+  if (filtrados.length > visibles.length) {
+    verMas.style.display = "block";
+    verMas.textContent = `Ver más reportes (${filtrados.length - visibles.length} más)`;
+  }
+
+  cont.querySelectorAll("[data-editar-reporte]").forEach((b) => {
+    b.addEventListener("click", () => editarReporte(reportesCache.find((x) => x.id === b.dataset.editarReporte)));
   });
-
-  tbody.querySelectorAll("[data-toggle-pagado]").forEach((b) => {
-    b.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const nuevoPagado = b.dataset.pagado !== "1";
-      const { error } = await sb.from("reportes_trabajo").update({ pagado: nuevoPagado }).eq("id", b.dataset.togglePagado);
-      if (error) { toast("Error al actualizar: " + error.message, true); return; }
-      await cargarReportes();
-      await cargarReportesPorDia();
-    });
-  });
-
-  document.querySelectorAll("[data-borrar-reporte]").forEach((b) => {
+  cont.querySelectorAll("[data-borrar-reporte]").forEach((b) => {
     b.addEventListener("click", async () => {
       if (!confirm("¿Borrar este reporte?")) return;
       const { error } = await sb.from("reportes_trabajo").delete().eq("id", b.dataset.borrarReporte);
@@ -2081,6 +2148,42 @@ async function cargarReportes() {
       await cargarEquiposRevision();
     });
   });
+}
+
+$("repBuscar").addEventListener("input", () => { reportesMostrando = 15; pintarListaReportes(); });
+$("btnRepVerMas").addEventListener("click", () => { reportesMostrando += 15; pintarListaReportes(); });
+
+async function editarReporte(r) {
+  if (!r) return;
+  reporteEditandoId = r.id;
+  $("repFecha").value = r.fecha || "";
+  $("repTipo").value = r.tipo || "presencial";
+  $("repHoraInicio").value = r.hora_inicio ? r.hora_inicio.slice(0, 5) : "";
+  $("repHoraFin").value = r.hora_fin ? r.hora_fin.slice(0, 5) : "";
+  $("repTecnico").value = r.tecnico_nombre || "";
+  await cargarEquiposParaReporte(empresaRepActual);
+  $("repEquipo").value = r.equipo_id || "";
+  await cargarPendientesParaReporte(empresaRepActual);
+  $("repPendiente").value = r.pendiente_id || "";
+  actualizarVisibilidadMarcarPendiente();
+  $("repUsuarioArea").value = r.usuario_area || "";
+  $("repClienteOcasional").value = r.cliente_ocasional || "";
+  $("repNumeroContacto").value = r.numero_contacto || "";
+  $("repPendienteFacturar").checked = false;
+  $("repDescripcion").value = r.descripcion || "";
+  $("repSolucion").value = r.solucion || "";
+  $("repRecomendaciones").value = r.recomendaciones || "";
+  $("repFotos").value = "";
+  repFotosExistentes = Array.isArray(r.fotos) ? r.fotos : [];
+  $("repFotosPreview").innerHTML = repFotosExistentes
+    .map((u) => `<img src="${escapeAttr(u)}" alt="foto" style="width:48px;height:48px;object-fit:cover;border-radius:6px;" />`)
+    .join("");
+  if (r.equipo_id || r.numero_contacto || r.recomendaciones || r.pendiente_id) document.querySelector(".rep-mas").open = true;
+  $("repFormTitulo").textContent = "Editar reporte";
+  $("btnGuardarReporte").textContent = "Guardar cambios";
+  $("btnCancelarEdicionReporte").style.display = "inline-block";
+  $("reporteError").textContent = "";
+  document.querySelector(".rep-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function horasEntre(horaInicio, horaFin) {
@@ -2258,7 +2361,7 @@ async function cargarReportesPorDia() {
                 <td><span class="pill">${r.tipo === "remoto" ? "Remoto" : "Presencial"}</span></td>
                 <td>${horario(r)}</td>
                 <td>${escapeHtml(r.tecnico_nombre || "—")}</td>
-                <td>${escapeHtml(r.usuario_area || "—")}</td>
+                <td>${escapeHtml(r.usuario_area || "—")}${r.cliente_ocasional ? " · " + escapeHtml(r.cliente_ocasional) : ""}</td>
                 <td style="white-space:normal;">${escapeHtml(r.descripcion)}</td>
               </tr>`).join("")}
           </tbody>
@@ -2278,7 +2381,7 @@ $("btnExportarReportes").addEventListener("click", async () => {
     Fecha: r.fecha, Empresa: nombreEmpresa, Tipo: r.tipo === "remoto" ? "Remoto" : "Presencial",
     "Hora inicio": r.hora_inicio, "Hora fin": r.hora_fin,
     Equipo: r.equipos ? (r.equipos.nombre_red || r.equipos.responsable || r.equipos.tipo_equipo) : "",
-    "Persona atendida": r.usuario_area, Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
+    "Persona atendida": r.usuario_area, Sitio: r.cliente_ocasional || "", Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
     Recomendaciones: r.recomendaciones,
   }));
   exportarExcel(filas, `Reportes - ${nombreEmpresa}.xlsx`, "Reportes");

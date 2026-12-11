@@ -284,6 +284,24 @@ button:active { transform: translateY(1px); }
 .rep-resumen { margin-bottom: 20px; }
 .rep-guardar { width: auto; min-width: 220px; font-size: 1rem; padding: 13px 22px; }
 @media (max-width: 640px) { .rep-guardar { width: 100%; } }
+.rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
+.rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
+.rep-dia:first-child { margin-top:0; }
+.rep-item { border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:10px; background:rgba(255,255,255,0.015); }
+.rep-item-top { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.rep-item .rep-quien { font-size:1.02rem; }
+.rep-item .rep-sitio { color:var(--accent); font-weight:500; }
+.rep-item .rep-meta { color:var(--text-dim); font-size:0.8rem; margin-top:2px; }
+.rep-item .rep-que { margin-top:10px; line-height:1.45; }
+.rep-item .rep-como { line-height:1.45; }
+.rep-item .rep-extra { color:var(--text-dim); font-size:0.82rem; margin-top:6px; }
+.rep-item .rep-fotos { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+.rep-item .rep-fotos img { width:54px; height:54px; object-fit:cover; border-radius:8px; }
+.rep-item-acc { display:flex; gap:4px; flex-shrink:0; }
+.dash-elegir-lista { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px,1fr)); gap:8px; }
+.dash-elegir-lista label { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; cursor:pointer; margin:0; text-transform:none; letter-spacing:0; font-size:0.92rem; color:var(--text); }
+.dash-elegir-lista input { width:auto; margin:0; }
 .rep-tabla td { white-space: normal; vertical-align: top; }
 .rep-tabla td.rep-fecha { white-space: nowrap; }
 .rep-quien { font-weight: 600; color: var(--text); }
@@ -858,6 +876,7 @@ body.ficha-abierta { overflow: hidden; }
 
       <div class="toolbar">
         <button class="btn-primary" style="width:auto; margin-top:0;" id="btnActualizarDashboard">Actualizar estado</button>
+        <button class="icon-btn" id="btnElegirEmpresasDash" style="display:none;" type="button">⚙ Elegir empresas</button>
         <button class="icon-btn" id="btnSincronizarHoraTodos" style="display:none;" title="Pone la zona horaria de Bogotá y prende NTP en todos los routers del Dashboard">🕒 Hora Colombia en todos</button>
         <label class="auto-refresh-field" for="chkAutoActualizarDash">
           <input type="checkbox" id="chkAutoActualizarDash" />
@@ -866,6 +885,11 @@ body.ficha-abierta { overflow: hidden; }
         <span class="empty-state" id="dashActualizado" style="padding:0; display:none;"></span>
       </div>
 
+      <div class="card" id="dashElegirPanel" style="display:none; margin-bottom:16px;">
+        <h3 style="margin:0 0 4px;">¿Qué empresas ves en el Dashboard?</h3>
+        <p class="sub" style="margin:0 0 12px;">Las que desmarques siguen en la app (inventario, reportes…), solo no salen aquí.</p>
+        <div id="dashElegirLista" class="dash-elegir-lista"></div>
+      </div>
       <div class="dash-resumen" id="dashResumen" style="display:none;"></div>
 
       <p class="empty-state" id="dashMensaje" style="padding:14px 0; text-align:left;">Da clic en "Actualizar estado" para consultar todos los routers.</p>
@@ -1413,6 +1437,12 @@ body.ficha-abierta { overflow: hidden; }
           <label for="repEmpresaSelect">1. Empresa</label>
           <select id="repEmpresaSelect"></select>
         </div>
+        <div class="field" id="repClienteOcasionalWrap" style="display:none; min-width:240px; flex:1;">
+          <label for="repClienteOcasional">Nombre del sitio o empresa <span class="rep-oblig">*</span></label>
+          <input id="repClienteOcasional" list="repClienteOcasionalLista" maxlength="150" placeholder="Ej: Opción Calificada, Cascos Oriente" />
+          <datalist id="repClienteOcasionalLista"></datalist>
+          <span class="sub" style="display:block; margin-top:4px;">No se crea una empresa nueva: queda en "Clientes ocasionales".</span>
+        </div>
         <button class="btn-secondary" id="btnExportarReportes">Exportar a Excel</button>
       </div>
 
@@ -1476,14 +1506,13 @@ body.ficha-abierta { overflow: hidden; }
       </div>
 
       <div class="card">
-        <h3>Reportes de esta empresa</h3>
-        <div class="table-wrap">
-          <table class="rep-tabla">
-            <thead><tr><th>Fecha</th><th>¿A quién se ayudó?</th><th>Qué pasó y cómo quedó</th><th>Técnico</th><th>Fotos</th><th></th></tr></thead>
-            <tbody id="tablaReportes"></tbody>
-          </table>
+        <div class="rep-lista-head">
+          <h3 style="margin:0;">Reportes hechos</h3>
+          <input id="repBuscar" type="search" maxlength="80" placeholder="Buscar persona, sitio o problema…" />
         </div>
+        <div id="listaReportes"></div>
         <div class="empty-state" id="reportesEmpty" style="display:none;">Selecciona una empresa arriba.</div>
+        <button class="btn-secondary" id="btnRepVerMas" type="button" style="display:none; margin-top:12px; width:100%;">Ver más reportes</button>
       </div>
 
       <details class="rep-resumen">
