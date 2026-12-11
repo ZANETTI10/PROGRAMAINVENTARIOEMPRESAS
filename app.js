@@ -1794,9 +1794,40 @@ async function cargarEquiposParaReporte(empresaId) {
     .order("nombre_red");
   if (error) { console.error(error); return; }
   equiposDeEmpresaRep = data || [];
+  cargarSugerenciasUsuarioReporte(empresaId);
   sel.innerHTML = `<option value="">Sin equipo específico</option>` + equiposDeEmpresaRep
     .map((e) => `<option value="${e.id}">${escapeHtml(e.nombre_red || e.responsable || e.tipo_equipo || "Equipo")}</option>`)
     .join("");
+}
+
+// Sugerencias para "¿A quién le ayudaste?": responsables de los equipos de
+// la empresa + personas que ya aparecen en reportes anteriores.
+async function cargarSugerenciasUsuarioReporte(empresaId) {
+  const dl = $("repUsuarioLista");
+  if (!dl || !empresaId) return;
+  const nombres = new Set(equiposDeEmpresaRep.map((e) => (e.responsable || "").trim()).filter(Boolean));
+  const { data } = await sb.from("reportes_trabajo").select("usuario_area").eq("empresa_id", empresaId)
+    .not("usuario_area", "is", null).order("fecha", { ascending: false }).limit(200);
+  (data || []).forEach((r) => { const n = (r.usuario_area || "").trim(); if (n) nombres.add(n); });
+  dl.innerHTML = [...nombres].sort((x, y) => x.localeCompare(y, "es"))
+    .map((n) => `<option value="${escapeAttr(n)}"></option>`).join("");
+}
+
+// Al elegir un equipo, si todavía no se escribió a quién se ayudó, se
+// propone el responsable de ese equipo.
+$("repEquipo").addEventListener("change", () => {
+  const eq = equiposDeEmpresaRep.find((x) => x.id === $("repEquipo").value);
+  if (eq?.responsable && !$("repUsuarioArea").value.trim()) $("repUsuarioArea").value = eq.responsable;
+});
+
+function horaActual() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function fechaLocalHoy() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
 }
 
 // Pendientes que se pueden vincular a un reporte: los de esta empresa y
@@ -1830,7 +1861,8 @@ function esEmpresaContratoFijo(empresaId) {
 }
 
 function actualizarVisibilidadPendientePago() {
-  const mostrar = empresaRepActual && !esEmpresaContratoFijo(empresaRepActual);
+  // Los cobros se manejan en Finanzas (solo el dueño): estos campos ya no se muestran.
+  const mostrar = false;
   document.querySelectorAll(".campo-pendiente-pago").forEach((el) => { el.style.display = mostrar ? "" : "none"; });
   if (!mostrar) $("repMontoPendiente").value = "";
 }
@@ -1848,14 +1880,14 @@ $("repEmpresaSelect").addEventListener("change", async (e) => {
 $("btnGuardarReporte").addEventListener("click", async () => {
   $("reporteError").textContent = "";
   if (!empresaRepActual) { $("reporteError").textContent = "Selecciona una empresa primero."; return; }
-  const fecha = $("repFecha").value;
-  const horaInicio = $("repHoraInicio").value;
+  const fecha = $("repFecha").value || fechaLocalHoy();
+  const horaInicio = $("repHoraInicio").value || horaActual();
   const descripcion = $("repDescripcion").value.trim();
-  const tecnico = $("repTecnico").value.trim();
-  if (!fecha) { $("reporteError").textContent = "Indica la fecha."; return; }
-  if (!horaInicio) { $("reporteError").textContent = "Indica la hora de inicio."; return; }
-  if (!tecnico) { $("reporteError").textContent = "Indica qué técnico atendió el caso."; return; }
-  if (!descripcion) { $("reporteError").textContent = "Describe qué se hizo o qué se encontró."; return; }
+  const tecnico = $("repTecnico").value.trim() || perfil?.nombre || emailAUsuario(sesion?.user?.email) || "";
+  const usuarioAyudado = $("repUsuarioArea").value.trim();
+  if (!usuarioAyudado) { $("reporteError").textContent = "Escribe a quién le ayudaste (nombre y área)."; $("repUsuarioArea").focus(); return; }
+  if (!descripcion) { $("reporteError").textContent = "Cuenta qué pasó."; $("repDescripcion").focus(); return; }
+  if (!tecnico) { $("reporteError").textContent = "Indica qué técnico atendió el caso (en Más detalles)."; return; }
 
   const pendienteVinculado = $("repPendiente").value || null;
   const marcarPendienteHecho = $("repMarcarPendienteHecho").checked;
@@ -1877,13 +1909,11 @@ $("btnGuardarReporte").addEventListener("click", async () => {
     tipo: $("repTipo").value,
     hora_inicio: horaInicio,
     hora_fin: $("repHoraFin").value || null,
-    usuario_area: $("repUsuarioArea").value.trim() || null,
+    usuario_area: usuarioAyudado,
     numero_contacto: $("repNumeroContacto").value.trim() || null,
     descripcion,
     solucion: $("repSolucion").value.trim() || null,
     recomendaciones: $("repRecomendaciones").value.trim() || null,
-    monto_pendiente: (!esEmpresaContratoFijo(empresaRepActual) && $("repMontoPendiente").value !== "")
-      ? Number($("repMontoPendiente").value) : null,
   };
   registro.tecnico_nombre = tecnico;
   if (!reporteEditandoId) registro.creado_por = sesion?.user?.email || null;
@@ -1931,9 +1961,9 @@ $("btnGuardarReporte").addEventListener("click", async () => {
 
 function cancelarEdicionReporte() {
   reporteEditandoId = null;
-  $("repFecha").value = new Date().toISOString().slice(0, 10);
+  $("repFecha").value = fechaLocalHoy();
   $("repTipo").value = "presencial";
-  $("repHoraInicio").value = "";
+  $("repHoraInicio").value = horaActual();
   $("repHoraFin").value = "";
   $("repTecnico").value = perfil?.nombre || emailAUsuario(sesion?.user?.email) || "";
   $("repEquipo").value = "";
@@ -1981,19 +2011,10 @@ async function cargarReportes() {
     const tareaVinculada = r.pendientes?.titulo || null;
     const fotos = Array.isArray(r.fotos) ? r.fotos : [];
     tr.innerHTML = `
-      <td>${fmtFechaCorta(r.fecha)}</td>
-      <td><span class="pill">${r.tipo === "remoto" ? "Remoto" : "Presencial"}</span></td>
-      <td>${horario}</td>
-      <td>${escapeHtml(nombreEmpresaActual)}</td>
-      <td>${escapeHtml(nombreEquipo || "—")}${tareaVinculada ? `<br><span class="sub">Tarea: ${escapeHtml(tareaVinculada)}</span>` : ""}</td>
-      <td>${escapeHtml(r.usuario_area || "—")}${r.numero_contacto ? `<br><span class="sub">Tel: ${escapeHtml(r.numero_contacto)}</span>` : ""}</td>
+      <td class="rep-fecha">${fmtFechaCorta(r.fecha)}<br><span class="sub">${r.tipo === "remoto" ? "Remoto" : "Presencial"} · ${horario}</span></td>
+      <td><div class="rep-quien">${escapeHtml(r.usuario_area || "—")}</div>${r.numero_contacto ? `<span class="sub">Tel: ${escapeHtml(r.numero_contacto)}</span>` : ""}${nombreEquipo ? `<br><span class="sub">Equipo: ${escapeHtml(nombreEquipo)}</span>` : ""}</td>
+      <td><div class="rep-que">${escapeHtml(r.descripcion)}</div>${r.solucion ? `<div class="rep-como">✓ ${escapeHtml(r.solucion)}</div>` : ""}${r.recomendaciones ? `<span class="sub">Recomendación: ${escapeHtml(r.recomendaciones)}</span>` : ""}${tareaVinculada ? `<br><span class="sub">Pendiente: ${escapeHtml(tareaVinculada)}</span>` : ""}</td>
       <td>${escapeHtml(r.tecnico_nombre || "—")}</td>
-      <td>${escapeHtml(r.descripcion)}</td>
-      <td>${escapeHtml(r.solucion || "—")}</td>
-      <td>${escapeHtml(r.recomendaciones || "—")}</td>
-      <td>${r.monto_pendiente
-        ? `<button class="icon-btn" data-toggle-pagado="${r.id}" data-pagado="${r.pagado ? "1" : "0"}" style="${r.pagado ? "text-decoration:line-through;opacity:.7;" : ""}">${fmtMonto(r.monto_pendiente)} — ${r.pagado ? "Pagado" : "Pendiente"}</button>`
-        : "—"}</td>
       <td>${fotos.length ? fotos.map((u) => `<a href="${escapeAttr(u)}" target="_blank" rel="noopener"><img src="${escapeAttr(u)}" alt="foto" style="width:36px;height:36px;object-fit:cover;border-radius:6px;margin-right:4px;" /></a>`).join("") : "—"}</td>
       <td class="actions-cell">
         <button class="icon-btn" data-editar-reporte="${r.id}">Editar</button>
@@ -2094,8 +2115,7 @@ function pintarResumenTecnicos(filas) {
       tr.innerHTML = `
         <td>${escapeHtml(nombre)}</td>
         <td><span class="pill">${t.reportes}</span></td>
-        <td>${t.horas.toFixed(1)} h</td>
-        <td>${t.pendiente ? fmtMonto(t.pendiente) : "—"}</td>`;
+        <td>${t.horas.toFixed(1)} h</td>`;
       tbody.appendChild(tr);
     });
 }
@@ -2230,7 +2250,7 @@ async function cargarReportesPorDia() {
       <h4 style="margin:0 0 8px;">${fmtFechaCorta(fecha)} <span class="pill">${filas.length}</span></h4>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Empresa</th><th>Tipo</th><th>Horario</th><th>Técnico</th><th>Descripción</th><th>Pendiente</th></tr></thead>
+          <thead><tr><th>Empresa</th><th>Tipo</th><th>Horario</th><th>Técnico</th><th>A quién</th><th>Qué pasó</th></tr></thead>
           <tbody>
             ${filas.map((r) => `
               <tr>
@@ -2238,8 +2258,8 @@ async function cargarReportesPorDia() {
                 <td><span class="pill">${r.tipo === "remoto" ? "Remoto" : "Presencial"}</span></td>
                 <td>${horario(r)}</td>
                 <td>${escapeHtml(r.tecnico_nombre || "—")}</td>
-                <td>${escapeHtml(r.descripcion)}</td>
-                <td>${r.monto_pendiente ? fmtMonto(r.monto_pendiente) : "—"}</td>
+                <td>${escapeHtml(r.usuario_area || "—")}</td>
+                <td style="white-space:normal;">${escapeHtml(r.descripcion)}</td>
               </tr>`).join("")}
           </tbody>
         </table>
@@ -2258,9 +2278,8 @@ $("btnExportarReportes").addEventListener("click", async () => {
     Fecha: r.fecha, Empresa: nombreEmpresa, Tipo: r.tipo === "remoto" ? "Remoto" : "Presencial",
     "Hora inicio": r.hora_inicio, "Hora fin": r.hora_fin,
     Equipo: r.equipos ? (r.equipos.nombre_red || r.equipos.responsable || r.equipos.tipo_equipo) : "",
-    "Usuario/Área": r.usuario_area, Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
-    Recomendaciones: r.recomendaciones, "Pendiente por pagar": r.monto_pendiente,
-    Pagado: r.monto_pendiente ? (r.pagado ? "Sí" : "No") : "",
+    "Persona atendida": r.usuario_area, Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
+    Recomendaciones: r.recomendaciones,
   }));
   exportarExcel(filas, `Reportes - ${nombreEmpresa}.xlsx`, "Reportes");
 });

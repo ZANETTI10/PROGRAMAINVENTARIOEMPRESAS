@@ -273,6 +273,22 @@ button:active { transform: translateY(1px); }
 }
 
 #view-finanzas .stat-value { font-size: clamp(1.05rem, 4.4vw, 1.7rem); overflow-wrap: anywhere; }
+/* ---- Reportes amigables ---- */
+.rep-card .rep-paso { margin-bottom: 14px; }
+.rep-card .rep-paso label { font-size: 0.9rem; color: var(--text); font-weight: 600; }
+.rep-oblig { color: var(--accent); }
+.rep-rapido { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+@media (max-width: 640px) { .rep-rapido { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rep-mas, .rep-resumen { margin-top: 16px; }
+.rep-mas summary, .rep-resumen summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.88rem; padding: 6px 0; }
+.rep-resumen { margin-bottom: 20px; }
+.rep-guardar { width: auto; min-width: 220px; font-size: 1rem; padding: 13px 22px; }
+@media (max-width: 640px) { .rep-guardar { width: 100%; } }
+.rep-tabla td { white-space: normal; vertical-align: top; }
+.rep-tabla td.rep-fecha { white-space: nowrap; }
+.rep-quien { font-weight: 600; color: var(--text); }
+.rep-que { color: var(--text); }
+.rep-como { color: var(--ok); margin-top: 4px; }
 .toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 20px; }
 .toolbar .field { min-width: 230px; }
 .toolbar label { margin-top: 0; }
@@ -1388,10 +1404,91 @@ body.ficha-abierta { overflow: hidden; }
         <div class="view-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 13h6M9 16.5h6M9 9.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
         <div>
           <h1>Reportes de trabajo</h1>
-          <p class="sub">Bitácora de visitas y soportes — presenciales o remotos.</p>
+          <p class="sub">Cuenta en pocas palabras a quién ayudaste y qué hiciste. Fecha, hora y técnico se llenan solos.</p>
         </div>
       </div>
 
+      <div class="toolbar">
+        <div class="field">
+          <label for="repEmpresaSelect">1. Empresa</label>
+          <select id="repEmpresaSelect"></select>
+        </div>
+        <button class="btn-secondary" id="btnExportarReportes">Exportar a Excel</button>
+      </div>
+
+      <div class="card" id="recordatorioRevisionBox" style="display:none;">
+        <h3 style="margin:0 0 8px;">Antes de guardar, recuerda</h3>
+        <ul data-tip-lista style="margin:0; padding-left:20px; color:var(--text-dim);"></ul>
+      </div>
+
+      <div class="card rep-card">
+        <h3 id="repFormTitulo">Nuevo reporte</h3>
+        <div class="rep-paso">
+          <label for="repUsuarioArea">2. ¿A quién le ayudaste? <span class="rep-oblig">*</span></label>
+          <input id="repUsuarioArea" list="repUsuarioLista" maxlength="150" placeholder="Nombre de la persona y área — ej: Marisol, Contabilidad" />
+          <datalist id="repUsuarioLista"></datalist>
+        </div>
+        <div class="rep-paso">
+          <label for="repDescripcion">3. ¿Qué pasó? <span class="rep-oblig">*</span></label>
+          <textarea id="repDescripcion" rows="2" placeholder="Ej: No le abría el correo / la impresora no imprimía"></textarea>
+        </div>
+        <div class="rep-paso">
+          <label for="repSolucion">4. ¿Qué hiciste y cómo quedó?</label>
+          <textarea id="repSolucion" rows="2" placeholder="Ej: Se reconfiguró Outlook y quedó funcionando"></textarea>
+        </div>
+        <div class="rep-paso">
+          <label for="repFotos">5. Fotos (opcional)</label>
+          <input type="file" id="repFotos" accept="image/*" multiple />
+          <div id="repFotosPreview" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"></div>
+        </div>
+
+        <div class="rep-rapido">
+          <div><label for="repTipo">Tipo</label>
+            <select id="repTipo">
+              <option value="presencial">Presencial</option>
+              <option value="remoto">Remoto</option>
+            </select>
+          </div>
+          <div><label for="repFecha">Fecha</label><input type="date" id="repFecha" /></div>
+          <div><label for="repHoraInicio">Inicio</label><input type="time" id="repHoraInicio" /></div>
+          <div><label for="repHoraFin">Fin</label><input type="time" id="repHoraFin" /></div>
+        </div>
+
+        <details class="rep-mas">
+          <summary>Más detalles (opcional)</summary>
+          <div class="form-grid" style="margin-top:14px;">
+            <div><label for="repEquipo">Equipo</label><select id="repEquipo"><option value="">Sin equipo específico</option></select></div>
+            <div><label for="repNumeroContacto">Teléfono de la persona</label><input id="repNumeroContacto" type="tel" maxlength="30" placeholder="Para volver a contactarla" /></div>
+            <div><label for="repTecnico">Técnico que atendió</label><input id="repTecnico" list="repTecnicoLista" maxlength="80" placeholder="Nombre del técnico" /><datalist id="repTecnicoLista"></datalist></div>
+            <div><label for="repPendiente">¿Cierra un pendiente?</label><select id="repPendiente"><option value="">Ninguno</option></select></div>
+            <div class="campo-pendiente-marcar" style="display:none;"><label for="repMarcarPendienteHecho" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:28px;"><input type="checkbox" id="repMarcarPendienteHecho" checked style="width:auto; margin:0;" /> Marcar como hecho al guardar</label></div>
+            <div class="full"><label for="repRecomendaciones">Recomendaciones para el cliente</label><textarea id="repRecomendaciones" rows="2" placeholder="Ej: renovar licencia, cambiar disco"></textarea></div>
+            <!-- Los cobros ahora se manejan en Finanzas (solo el dueño). Se dejan ocultos para no romper lo existente. -->
+            <div class="campo-pendiente-pago" style="display:none;"><input type="number" id="repMontoPendiente" /><input type="checkbox" id="repPendienteFacturar" /></div>
+          </div>
+        </details>
+
+        <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
+          <button class="btn-primary rep-guardar" style="margin-top:0;" id="btnGuardarReporte">Guardar reporte</button>
+          <button class="btn-secondary" style="width:auto; margin-top:0; display:none;" id="btnCancelarEdicionReporte" type="button">Cancelar</button>
+        </div>
+        <div class="error-msg" id="reporteError"></div>
+      </div>
+
+      <div class="card">
+        <h3>Reportes de esta empresa</h3>
+        <div class="table-wrap">
+          <table class="rep-tabla">
+            <thead><tr><th>Fecha</th><th>¿A quién se ayudó?</th><th>Qué pasó y cómo quedó</th><th>Técnico</th><th>Fotos</th><th></th></tr></thead>
+            <tbody id="tablaReportes"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="reportesEmpty" style="display:none;">Selecciona una empresa arriba.</div>
+      </div>
+
+      <details class="rep-resumen">
+        <summary>Resumen del equipo y equipos por revisar</summary>
+        <div style="margin-top:16px;">
       <div class="card">
         <h3>Equipos que necesitan revisión</h3>
         <p class="sub" style="margin:0 0 12px;">Equipos con problemas (disco, antivirus, sin reportarse) y servidores pendientes de revisar la copia de seguridad del mes — de todas las empresas.</p>
@@ -1409,7 +1506,7 @@ body.ficha-abierta { overflow: hidden; }
         <p class="sub" style="margin:0 0 12px;">Reportes y horas trabajadas en los últimos 30 días — para ver de un vistazo cómo viene cada uno.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Técnico</th><th>Reportes</th><th>Horas trabajadas</th><th>Pendiente por cobrar</th></tr></thead>
+            <thead><tr><th>Técnico</th><th>Reportes</th><th>Horas trabajadas</th></tr></thead>
             <tbody id="tablaResumenTecnicos"></tbody>
           </table>
         </div>
@@ -1423,65 +1520,8 @@ body.ficha-abierta { overflow: hidden; }
         <div class="empty-state" id="reportesPorDiaEmpty" style="display:none;">Sin reportes registrados en los últimos 30 días.</div>
       </div>
 
-      <div class="toolbar">
-        <div class="field">
-          <label for="repEmpresaSelect">Empresa</label>
-          <select id="repEmpresaSelect"></select>
         </div>
-        <button class="btn-secondary" id="btnExportarReportes">Exportar a Excel</button>
-      </div>
-
-      <div class="card" id="recordatorioRevisionBox" style="display:none;">
-        <h3 style="margin:0 0 8px;">Antes de guardar, recuerda</h3>
-        <ul data-tip-lista style="margin:0; padding-left:20px; color:var(--text-dim);"></ul>
-      </div>
-
-      <div class="card">
-        <h3 id="repFormTitulo">Nuevo reporte</h3>
-        <div class="form-grid">
-          <div><label for="repFecha">Fecha</label><input type="date" id="repFecha" /></div>
-          <div><label for="repTipo">Tipo</label>
-            <select id="repTipo">
-              <option value="presencial">Presencial</option>
-              <option value="remoto">Remoto</option>
-            </select>
-          </div>
-          <div><label for="repHoraInicio">Hora inicio</label><input type="time" id="repHoraInicio" /></div>
-          <div><label for="repHoraFin">Hora fin</label><input type="time" id="repHoraFin" /></div>
-          <div><label for="repTecnico">Técnico que atendió</label><input id="repTecnico" list="repTecnicoLista" placeholder="Nombre del técnico" /><datalist id="repTecnicoLista"></datalist></div>
-          <div><label for="repEquipo">Equipo (opcional)</label><select id="repEquipo"><option value="">Sin equipo específico</option></select></div>
-          <div><label for="repPendiente">Pendiente relacionado (opcional)</label><select id="repPendiente"><option value="">Ninguno</option></select></div>
-          <div class="campo-pendiente-marcar" style="display:none;"><label for="repMarcarPendienteHecho" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:28px;"><input type="checkbox" id="repMarcarPendienteHecho" checked style="width:auto; margin:0;" /> Marcar como hecho al guardar</label></div>
-          <div><label for="repUsuarioArea">Usuario / Área</label><input id="repUsuarioArea" placeholder="Nombre de quien usa el equipo o área" /></div>
-          <div><label for="repNumeroContacto">Número con el que hablaron</label><input id="repNumeroContacto" type="tel" placeholder="Teléfono de contacto de la visita" /></div>
-          <div class="campo-pendiente-pago" style="display:none;"><label for="repMontoPendiente">Pendiente por pagar</label><input type="number" id="repMontoPendiente" min="0" step="1000" placeholder="$ (déjalo vacío si no aplica)" /></div>
-          <div class="campo-pendiente-pago" style="display:none;"><label for="repPendienteFacturar" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:28px;"><input type="checkbox" id="repPendienteFacturar" style="width:auto; margin:0;" /> Pendiente por facturar</label></div>
-          <div class="full"><label for="repDescripcion">Descripción</label><textarea id="repDescripcion" rows="3" placeholder="Qué se hizo / qué se encontró"></textarea></div>
-          <div class="full"><label for="repSolucion">Solución</label><textarea id="repSolucion" rows="3" placeholder="Cómo quedó resuelto (o qué queda pendiente)"></textarea></div>
-          <div class="full"><label for="repRecomendaciones">Recomendaciones para el cliente</label><textarea id="repRecomendaciones" rows="2" placeholder="Ej: renovar licencia, cambiar disco, agendar mantenimiento"></textarea></div>
-          <div class="full">
-            <label for="repFotos">Fotos (evidencia)</label>
-            <input type="file" id="repFotos" accept="image/*" multiple />
-            <div id="repFotosPreview" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"></div>
-          </div>
-        </div>
-        <div style="display:flex; gap:10px; margin-top:18px;">
-          <button class="btn-primary" style="width:auto; margin-top:0;" id="btnGuardarReporte">Guardar reporte</button>
-          <button class="btn-secondary" style="width:auto; margin-top:0; display:none;" id="btnCancelarEdicionReporte" type="button">Cancelar</button>
-        </div>
-        <div class="error-msg" id="reporteError"></div>
-      </div>
-
-      <div class="card">
-        <h3>Reportes registrados</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Fecha</th><th>Tipo</th><th>Horario</th><th>Empresa</th><th>Equipo</th><th>Usuario/Área</th><th>Técnico</th><th>Descripción</th><th>Solución</th><th>Recomendaciones</th><th>Pendiente</th><th>Fotos</th><th></th></tr></thead>
-            <tbody id="tablaReportes"></tbody>
-          </table>
-        </div>
-        <div class="empty-state" id="reportesEmpty" style="display:none;">Selecciona una empresa arriba.</div>
-      </div>
+      </details>
     </section>
 
     <!-- ---------- Vista: Pendientes ---------- -->
