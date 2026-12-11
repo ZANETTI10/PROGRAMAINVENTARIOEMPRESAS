@@ -284,6 +284,12 @@ button:active { transform: translateY(1px); }
 .rep-resumen { margin-bottom: 20px; }
 .rep-guardar { width: auto; min-width: 220px; font-size: 1rem; padding: 13px 22px; }
 @media (max-width: 640px) { .rep-guardar { width: 100%; } }
+.rep-cobro { display:flex; gap:8px; flex-wrap:wrap; }
+.rep-cobro label { display:flex; align-items:center; gap:8px; margin:0; padding:10px 14px; border:1px solid var(--border); border-radius:10px; cursor:pointer; text-transform:none; letter-spacing:0; font-size:0.92rem; color:var(--text); font-weight:500; }
+.rep-cobro input { width:auto; margin:0; }
+.rep-cobro label:has(input:checked) { border-color:var(--accent); background:rgba(56,189,248,0.08); }
+.rep-cobro label:has(input[value="cobrar"]:checked) { border-color:#f5a524; background:rgba(245,165,36,0.10); }
+.pill.pill-cobrar { font-family:inherit; letter-spacing:0; background:rgba(245,165,36,0.14); color:#f5a524; border-color:rgba(245,165,36,0.35); }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -1378,6 +1384,16 @@ body.ficha-abierta { overflow: hidden; }
       </div>
 
       <div class="card">
+        <h3>Trabajos de reportes por cobrar</h3>
+        <p class="sub" style="margin:-4px 0 12px;">Lo que los técnicos marcaron como "Pendiente facturar". Ponle el valor y pásalo a extras, o márcalo como "No se cobra".</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Cliente / sitio</th><th>Qué se hizo</th><th>Tiempo</th><th style="min-width:150px;">Valor a cobrar</th><th></th></tr></thead>
+          <tbody id="finTablaRepCobrar"></tbody>
+        </table></div>
+        <div class="empty-state" id="finRepCobrarEmpty" style="display:none;">No hay trabajos pendientes por cobrar.</div>
+      </div>
+
+      <div class="card">
         <h3>Extras pendientes por facturar</h3>
         <div class="table-wrap"><table>
           <thead><tr><th>Cliente</th><th>Descripción</th><th style="text-align:right;">Venta</th><th style="text-align:right;">Ganancia</th><th></th></tr></thead>
@@ -1472,6 +1488,16 @@ body.ficha-abierta { overflow: hidden; }
           <div id="repFotosPreview" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"></div>
         </div>
 
+        <div class="rep-paso">
+          <label>6. ¿Cómo se cobra este trabajo?</label>
+          <div class="rep-cobro" role="radiogroup" aria-label="Cómo se cobra">
+            <label><input type="radio" name="repCobro" value="contrato" checked /> <span>Entra en el contrato</span></label>
+            <label><input type="radio" name="repCobro" value="cobrar" /> <span>💲 Pendiente facturar</span></label>
+            <label><input type="radio" name="repCobro" value="sin_cobro" /> <span>No se cobra</span></label>
+          </div>
+          <span class="sub" id="repCobroAyuda" style="display:block; margin-top:6px;">Si es un trabajo extra, persona o sitio nuevo, marca "Pendiente facturar". Arrow pone el valor.</span>
+        </div>
+
         <div class="rep-rapido">
           <div><label for="repTipo">Tipo</label>
             <select id="repTipo">
@@ -1508,7 +1534,10 @@ body.ficha-abierta { overflow: hidden; }
       <div class="card">
         <div class="rep-lista-head">
           <h3 style="margin:0;">Reportes hechos</h3>
-          <input id="repBuscar" type="search" maxlength="80" placeholder="Buscar persona, sitio o problema…" />
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:1; justify-content:flex-end;">
+            <label style="display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-size:0.88rem; color:var(--text); cursor:pointer;"><input type="checkbox" id="repSoloCobrar" style="width:16px; height:16px; min-width:0; padding:0; margin:0; flex:none;" /> Solo pendientes facturar</label>
+            <input id="repBuscar" type="search" maxlength="80" placeholder="Buscar persona, sitio o problema…" />
+          </div>
         </div>
         <div id="listaReportes"></div>
         <div class="empty-state" id="reportesEmpty" style="display:none;">Selecciona una empresa arriba.</div>

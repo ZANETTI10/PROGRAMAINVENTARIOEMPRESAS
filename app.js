@@ -1853,8 +1853,17 @@ async function cargarSugerenciasUsuarioReporte(empresaId) {
 function esEmpresaOcasionales(id) {
   return !!empresas.find((e) => e.id === id && e.es_ocasionales);
 }
+function cobroReporte() {
+  return document.querySelector('input[name="repCobro"]:checked')?.value || "contrato";
+}
+function ponerCobroReporte(v) {
+  const r = document.querySelector(`input[name="repCobro"][value="${v}"]`);
+  if (r) r.checked = true;
+}
+
 async function actualizarCampoClienteOcasional() {
   const es = esEmpresaOcasionales(empresaRepActual);
+  if (!reporteEditandoId) ponerCobroReporte(es ? "cobrar" : "contrato");
   $("repClienteOcasionalWrap").style.display = es ? "" : "none";
   if (!es) { $("repClienteOcasional").value = ""; return; }
   const { data } = await sb.from("reportes_trabajo").select("cliente_ocasional")
@@ -1965,6 +1974,7 @@ $("btnGuardarReporte").addEventListener("click", async () => {
     hora_fin: $("repHoraFin").value || null,
     usuario_area: usuarioAyudado,
     cliente_ocasional: clienteOcasional || null,
+    cobro: cobroReporte(),
     numero_contacto: $("repNumeroContacto").value.trim() || null,
     descripcion,
     solucion: $("repSolucion").value.trim() || null,
@@ -2016,6 +2026,8 @@ $("btnGuardarReporte").addEventListener("click", async () => {
 
 function cancelarEdicionReporte() {
   reporteEditandoId = null;
+  if (typeof ponerCobroReporte === "function") ponerCobroReporte(esEmpresaOcasionales(empresaRepActual) ? "cobrar" : "contrato");
+  if ($("repClienteOcasional")) $("repClienteOcasional").value = "";
   $("repFecha").value = fechaLocalHoy();
   $("repTipo").value = "presencial";
   $("repHoraInicio").value = horaActual();
@@ -2083,10 +2095,12 @@ function pintarListaReportes() {
   if (!empresaRepActual) { vacio.style.display = "block"; vacio.textContent = "Selecciona una empresa arriba."; return; }
 
   const q = ($("repBuscar").value || "").trim().toLowerCase();
+  const soloCobrar = $("repSoloCobrar")?.checked;
+  const base = soloCobrar ? reportesCache.filter((r) => r.cobro === "cobrar") : reportesCache;
   const filtrados = q
-    ? reportesCache.filter((r) => [r.usuario_area, r.cliente_ocasional, r.descripcion, r.solucion, r.tecnico_nombre, r.equipos?.nombre_red]
+    ? base.filter((r) => [r.usuario_area, r.cliente_ocasional, r.descripcion, r.solucion, r.tecnico_nombre, r.equipos?.nombre_red]
         .some((v) => (v || "").toLowerCase().includes(q)))
-    : reportesCache;
+    : base;
 
   if (!filtrados.length) {
     vacio.style.display = "block";
@@ -2113,7 +2127,8 @@ function pintarListaReportes() {
         <div class="rep-item-top">
           <div>
             <div class="rep-quien">${escapeHtml(r.usuario_area || "Sin persona")}${r.cliente_ocasional ? ` <span class="rep-sitio">· ${escapeHtml(r.cliente_ocasional)}</span>` : ""}</div>
-            <div class="rep-meta">${r.tipo === "remoto" ? "Remoto" : "Presencial"}${horario ? " · " + horario : ""} · ${escapeHtml(r.tecnico_nombre || "—")}</div>
+            <div class="rep-meta">${r.tipo === "remoto" ? "Remoto" : "Presencial"}${horario ? " · " + horario : ""} · ${escapeHtml(r.tecnico_nombre || "—")}
+              ${r.cobro === "cobrar" ? ' <span class="pill pill-cobrar">💲 Pendiente facturar</span>' : r.cobro === "sin_cobro" ? ' <span class="pill">No se cobra</span>' : ""}</div>
           </div>
           <div class="rep-item-acc">
             <button class="icon-btn" data-editar-reporte="${escapeAttr(r.id)}">Editar</button>
@@ -2150,6 +2165,7 @@ function pintarListaReportes() {
   });
 }
 
+$("repSoloCobrar").addEventListener("change", () => { reportesMostrando = 15; pintarListaReportes(); });
 $("repBuscar").addEventListener("input", () => { reportesMostrando = 15; pintarListaReportes(); });
 $("btnRepVerMas").addEventListener("click", () => { reportesMostrando += 15; pintarListaReportes(); });
 
@@ -2168,6 +2184,7 @@ async function editarReporte(r) {
   actualizarVisibilidadMarcarPendiente();
   $("repUsuarioArea").value = r.usuario_area || "";
   $("repClienteOcasional").value = r.cliente_ocasional || "";
+  ponerCobroReporte(r.cobro || "contrato");
   $("repNumeroContacto").value = r.numero_contacto || "";
   $("repPendienteFacturar").checked = false;
   $("repDescripcion").value = r.descripcion || "";
@@ -2381,7 +2398,8 @@ $("btnExportarReportes").addEventListener("click", async () => {
     Fecha: r.fecha, Empresa: nombreEmpresa, Tipo: r.tipo === "remoto" ? "Remoto" : "Presencial",
     "Hora inicio": r.hora_inicio, "Hora fin": r.hora_fin,
     Equipo: r.equipos ? (r.equipos.nombre_red || r.equipos.responsable || r.equipos.tipo_equipo) : "",
-    "Persona atendida": r.usuario_area, Sitio: r.cliente_ocasional || "", Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
+    "Persona atendida": r.usuario_area, Sitio: r.cliente_ocasional || "",
+    Cobro: r.cobro === "cobrar" ? "Pendiente facturar" : r.cobro === "sin_cobro" ? "No se cobra" : "Contrato", Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
     Recomendaciones: r.recomendaciones,
   }));
   exportarExcel(filas, `Reportes - ${nombreEmpresa}.xlsx`, "Reportes");

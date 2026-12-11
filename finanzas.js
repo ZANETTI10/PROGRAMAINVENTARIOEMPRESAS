@@ -61,6 +61,7 @@ async function cargarFinanzas() {
     finCargarFacturasMes(),
     finCargarGastosMes(),
     finCargarExtras(),
+    finCargarRepPorFacturar(),
     finCargarReservas(),
     finCargarHistorico(),
   ]);
@@ -141,14 +142,14 @@ async function finCargarGastosMes() {
 
 async function finCargarExtras() {
   const { data } = await sb.from("fin_cargos")
-    .select("id, fecha, descripcion, cantidad, valor_unitario, costo_unitario, proveedor, factura_aparte, fin_clientes(nombre_siigo)")
+    .select("id, fecha, descripcion, cantidad, valor_unitario, costo_unitario, proveedor, factura_aparte, cliente_nombre, fin_clientes(nombre_siigo)")
     .eq("estado", "pendiente").order("fecha");
   const filas = data || [];
   $("finTablaExtras").innerHTML = filas.map((x) => {
     const venta = x.cantidad * x.valor_unitario;
     const ganancia = x.cantidad * (x.valor_unitario - x.costo_unitario);
     return `<tr>
-      <td>${finEsc(x.fin_clientes?.nombre_siigo)}</td>
+      <td>${finEsc(x.fin_clientes?.nombre_siigo || x.cliente_nombre)}</td>
       <td style="white-space:normal;">${finEsc(x.descripcion)}${x.factura_aparte ? ' <span class="pill">Aparte</span>' : ""}</td>
       <td style="text-align:right;">${finPeso(venta)}</td>
       <td style="text-align:right; color:var(--ok);">${finPeso(ganancia)}</td>
@@ -156,6 +157,63 @@ async function finCargarExtras() {
     </tr>`;
   }).join("");
   $("finExtrasEmpty").style.display = filas.length ? "none" : "block";
+}
+
+// ---------- Trabajos de reportes marcados "Pendiente facturar" ----------
+let finRepCobrar = [];
+
+function finTiempo(hi, hf) {
+  if (!hi || !hf) return "—";
+  const [h1, m1] = hi.split(":").map(Number), [h2, m2] = hf.split(":").map(Number);
+  const min = (h2 * 60 + m2) - (h1 * 60 + m1);
+  if (min <= 0) return "—";
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? " " + (min % 60) + " min" : ""}`;
+}
+
+async function finCargarRepPorFacturar() {
+  const { data } = await sb.from("fin_reportes_por_facturar").select("*").order("fecha", { ascending: false });
+  finRepCobrar = data || [];
+  $("finTablaRepCobrar").innerHTML = finRepCobrar.map((r) => {
+    const cliente = r.es_ocasionales ? (r.cliente_ocasional || "Cliente ocasional") : r.empresa;
+    return `<tr>
+      <td>${finEsc(r.fecha)}</td>
+      <td><strong>${finEsc(cliente)}</strong>${r.usuario_area ? `<br><span class="sub">${finEsc(r.usuario_area)}</span>` : ""}
+        ${!r.fin_cliente_id ? '<br><span class="pill">Factura aparte</span>' : ""}</td>
+      <td style="white-space:normal; min-width:220px;">${finEsc(r.descripcion)}${r.solucion ? `<br><span style="color:var(--ok);">✓ ${finEsc(r.solucion)}</span>` : ""}<br><span class="sub">${finEsc(r.tecnico_nombre || "")}</span></td>
+      <td>${finTiempo(r.hora_inicio, r.hora_fin)}</td>
+      <td><input type="number" min="1" step="1000" inputmode="numeric" placeholder="$ valor" data-fin-rep-valor="${finEsc(r.reporte_id)}" style="margin:0;" /></td>
+      <td class="actions-cell">
+        <button class="icon-btn" data-fin-cobrar-rep="${finEsc(r.reporte_id)}">Pasar a cobro</button>
+        <button class="icon-btn" data-fin-nocobrar-rep="${finEsc(r.reporte_id)}">No se cobra</button>
+      </td>
+    </tr>`;
+  }).join("");
+  $("finRepCobrarEmpty").style.display = finRepCobrar.length ? "none" : "block";
+}
+
+async function finCobrarReporte(id) {
+  const r = finRepCobrar.find((x) => x.reporte_id === id);
+  if (!r) return;
+  const input = document.querySelector(`[data-fin-rep-valor="${CSS.escape(id)}"]`);
+  const valor = Math.round(Number(input?.value));
+  if (!Number.isFinite(valor) || valor <= 0) { toast("Escribe el valor a cobrar (mayor a 0).", true); input?.focus(); return; }
+  const cliente = r.es_ocasionales ? (r.cliente_ocasional || "Cliente ocasional") : r.empresa;
+  const descripcion = ("SOPORTE TÉCNICO: " + r.descripcion).toUpperCase().slice(0, 300);
+  const { error } = await sb.from("fin_cargos").insert({
+    cliente_id: r.fin_cliente_id || null,
+    cliente_nombre: r.fin_cliente_id ? null : String(cliente).slice(0, 150),
+    empresa_id: r.empresa_id,
+    reporte_id: r.reporte_id,
+    fecha: r.fecha,
+    descripcion,
+    cantidad: 1,
+    valor_unitario: valor,
+    costo_unitario: 0,
+    factura_aparte: !r.fin_cliente_id,
+  });
+  if (error) return toast("No se pudo pasar a cobro: " + error.message, true);
+  toast("Pasado a extras por facturar.");
+  cargarFinanzas();
 }
 
 async function finCargarReservas() {
@@ -280,6 +338,13 @@ $("view-finanzas").addEventListener("click", async (e) => {
     const { error } = await sb.from(tabla).delete().eq("id", b.dataset.finBorrar);
     if (error) return toast("No se pudo borrar: " + error.message, true);
     toast("Borrado.");
+    cargarFinanzas();
+  } else if (b.dataset.finCobrarRep) {
+    await finCobrarReporte(b.dataset.finCobrarRep);
+  } else if (b.dataset.finNocobrarRep) {
+    if (!window.confirm("¿Marcar este trabajo como 'No se cobra'?")) return;
+    const { error } = await sb.from("reportes_trabajo").update({ cobro: "sin_cobro" }).eq("id", b.dataset.finNocobrarRep);
+    if (error) return toast("No se pudo marcar: " + error.message, true);
     cargarFinanzas();
   } else if (b.dataset.finAnularExtra) {
     if (!window.confirm("¿Quitar este extra? No se va a facturar.")) return;
