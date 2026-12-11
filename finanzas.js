@@ -63,6 +63,7 @@ async function cargarFinanzas() {
     finCargarExtras(),
     finCargarRepPorFacturar(),
     finCargarRepuestos(),
+    finCargarRetenciones(),
     finCargarReservas(),
     finCargarHistorico(),
   ]);
@@ -85,24 +86,98 @@ async function finCargarResumen() {
   $("finGanancia").style.color = Number(b.ganancia_del_mes || 0) < 0 ? "var(--danger)" : "var(--ok)";
 }
 
+let finPorCobrar = [];
+let finPrFactura = null;
+
 async function finCargarPorCobrar() {
-  const { data } = await sb.from("fin_facturas")
-    .select("id, numero, fecha, total, fin_clientes(nombre_siigo)")
-    .eq("pagada", false).neq("estado", "anulada").order("fecha");
-  const filas = data || [];
-  $("finTablaPorCobrar").innerHTML = filas.map((f) => {
+  const { data } = await sb.from("fin_facturas_cobro").select("*").gt("saldo", 100).order("fecha");
+  finPorCobrar = data || [];
+  $("finTablaPorCobrar").innerHTML = finPorCobrar.map((f) => {
     const dias = Math.floor((Date.now() - new Date(f.fecha + "T00:00:00").getTime()) / 86400000);
-    const pill = dias > 30 ? "pill-bad" : "";
+    const pill = dias > 30 ? "pill-bad" : dias > 15 ? "pill-warn" : "";
+    const abonos = Number(f.recibido) + Number(f.retenido);
     return `<tr>
-      <td>${finEsc(f.fin_clientes?.nombre_siigo)}</td>
-      <td>${finEsc(f.numero)}</td>
-      <td>${finEsc(f.fecha)}</td>
-      <td><span class="pill ${pill}">${dias === 0 ? "hoy" : dias === 1 ? "1 día" : dias + " días"}</span></td>
+      <td>${finEsc(f.cliente)}</td>
+      <td>${finEsc(f.numero)}<br><span class="sub">${finEsc(f.fecha)}</span></td>
+      <td><span class="pill ${pill}">${dias <= 0 ? "hoy" : dias === 1 ? "1 día" : dias + " días"}</span></td>
       <td style="text-align:right;">${finPeso(f.total)}</td>
-      <td><button class="icon-btn" data-fin-pagada="${f.id}">Ya pagó</button></td>
+      <td style="text-align:right;">${abonos ? `${finPeso(f.recibido)}${Number(f.retenido) ? `<br><span class="sub">ret. ${finPeso(f.retenido)}</span>` : ""}` : "—"}</td>
+      <td style="text-align:right; font-weight:600;">${finPeso(f.saldo)}</td>
+      <td><button class="icon-btn" data-fin-registrar-pago="${finEsc(f.id)}">Registrar pago</button></td>
     </tr>`;
   }).join("");
-  $("finPorCobrarEmpty").style.display = filas.length ? "none" : "block";
+  $("finPorCobrarEmpty").style.display = finPorCobrar.length ? "none" : "block";
+}
+
+function finAbrirPagoRecibido(id) {
+  finPrFactura = finPorCobrar.find((f) => f.id === id);
+  if (!finPrFactura) return;
+  $("finPrTitulo").textContent = `Pago de ${finPrFactura.cliente} — ${finPrFactura.numero} (saldo ${finPeso(finPrFactura.saldo)})`;
+  $("finPrFecha").value = finHoy();
+  $("finPrValor").value = Math.round(finPrFactura.saldo);
+  $("finPrTipo").value = "retefuente";
+  $("finPrRef").value = "";
+  finPrCalcular();
+  $("finFormPagoRecibido").style.display = "block";
+  $("finFormPagoRecibido").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("finPrValor").focus();
+}
+
+function finPrCalcular() {
+  if (!finPrFactura) return;
+  const llego = Number($("finPrValor").value || 0);
+  const dif = Math.round(Number(finPrFactura.saldo) - llego);
+  const txt = $("finPrDiferencia");
+  if (!Number.isFinite(llego) || llego < 0) { txt.textContent = "El valor no puede ser negativo."; return; }
+  if (dif <= 0) { txt.textContent = dif < 0 ? `Llegó ${finPeso(-dif)} más del saldo: revisa el valor.` : "Pagó completo. ✓"; return; }
+  const pct = ((dif / Number(finPrFactura.total)) * 100).toFixed(1);
+  const tipo = $("finPrTipo").value;
+  txt.textContent = tipo === "parcial"
+    ? `Quedan debiendo ${finPeso(dif)}.`
+    : `Diferencia ${finPeso(dif)} (${pct}% del total) se guarda como ${$("finPrTipo").selectedOptions[0].text.toLowerCase()}.`;
+}
+["finPrValor", "finPrTipo"].forEach((id) => $(id).addEventListener("input", finPrCalcular));
+$("finPrCancelar").addEventListener("click", () => { $("finFormPagoRecibido").style.display = "none"; finPrFactura = null; });
+
+$("finPrGuardar").addEventListener("click", async () => {
+  if (!finPrFactura) return;
+  const llego = Math.round(Number($("finPrValor").value));
+  if (!Number.isFinite(llego) || llego < 0) return toast("El valor no puede ser negativo.", true);
+  const dif = Math.round(Number(finPrFactura.saldo) - llego);
+  if (dif < 0) return toast("Llegó más del saldo: revisa el valor.", true);
+  const tipo = $("finPrTipo").value;
+  if (llego === 0 && (dif <= 0 || tipo === "parcial")) return toast("Escribe cuánto llegó.", true);
+  const fila = {
+    factura_id: finPrFactura.id,
+    fecha: $("finPrFecha").value || finHoy(),
+    valor_recibido: llego,
+    referencia: $("finPrRef").value.trim().slice(0, 120) || null,
+  };
+  if (dif > 0 && tipo !== "parcial") {
+    const col = { retefuente: "retefuente", reteica: "reteica", reteiva: "reteiva", otros: "otros_descuentos" }[tipo];
+    if (!col) return;
+    fila[col] = dif;
+  }
+  const { error } = await sb.from("fin_pagos_recibidos").insert(fila);
+  if (error) return toast("No se pudo guardar el pago: " + error.message, true);
+  toast(dif > 0 && tipo === "parcial" ? `Abono guardado. Quedan debiendo ${finPeso(dif)}.` : "Pago registrado. ✓");
+  $("finFormPagoRecibido").style.display = "none";
+  finPrFactura = null;
+  cargarFinanzas();
+});
+
+async function finCargarRetenciones() {
+  const anio = Number(finHoy().slice(0, 4));
+  const { data } = await sb.from("fin_retenciones_anio").select("*").eq("anio", anio).order("cliente");
+  const filas = data || [];
+  $("finTablaRetenciones").innerHTML = filas.map((r) => `<tr>
+      <td>${finEsc(r.cliente)}</td>
+      <td style="text-align:right;">${finPeso(r.retefuente)}</td>
+      <td style="text-align:right;">${finPeso(r.reteica)}</td>
+      <td style="text-align:right;">${finPeso(r.reteiva)}</td>
+      <td>${r.falta_certificado ? '<span class="pill pill-warn">Pedir certificado</span>' : '<span class="pill pill-ok">Recibido</span>'}</td>
+    </tr>`).join("");
+  $("finRetencionesEmpty").style.display = filas.length ? "none" : "block";
 }
 
 async function finCargarFacturasMes() {
@@ -402,11 +477,8 @@ $("finGuardarExtra").addEventListener("click", async () => {
 $("view-finanzas").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.finPagada) {
-    const { error } = await sb.from("fin_facturas").update({ pagada: true, fecha_pago: finHoy() }).eq("id", b.dataset.finPagada);
-    if (error) return toast("No se pudo marcar: " + error.message, true);
-    toast("Factura marcada como pagada.");
-    cargarFinanzas();
+  if (b.dataset.finRegistrarPago) {
+    finAbrirPagoRecibido(b.dataset.finRegistrarPago);
   } else if (b.dataset.finBorrar) {
     const tabla = b.dataset.finTabla;
     if (!["fin_gastos", "fin_pagos_propietario"].includes(tabla)) return;

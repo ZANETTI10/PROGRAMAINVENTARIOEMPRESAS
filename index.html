@@ -295,6 +295,7 @@ button:active { transform: translateY(1px); }
 .rep-repuesto input, .rep-repuesto select { margin:0; }
 .rep-repuesto .rep-quitar { margin-bottom:6px; }
 @media (max-width: 720px) { .rep-repuesto { grid-template-columns: 1fr 90px; } .rep-repuesto .rep-rp-sum, .rep-repuesto .rep-rp-prov { grid-column: 1 / -1; } .rep-repuesto .rep-quitar { grid-column: 1 / -1; justify-self: end; margin:0; } }
+.fin-pago-form { margin-top:16px; padding:16px; border:1px solid var(--accent); border-radius:12px; background:rgba(56,189,248,0.05); }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -1380,12 +1381,44 @@ body.ficha-abierta { overflow: hidden; }
       </div>
 
       <div class="card">
-        <h3>Por cobrar</h3>
+        <h3>¿Quién nos debe?</h3>
+        <p class="sub" style="margin:-4px 0 12px;">Cuando veas la plata en el banco, da "Registrar pago" y pon lo que llegó. Si llegó menos, la diferencia se registra como retención (anticipo de tu renta) o como pago parcial.</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Cliente</th><th>Factura</th><th>Fecha</th><th>Hace</th><th style="text-align:right;">Valor</th><th></th></tr></thead>
+          <thead><tr><th>Cliente</th><th>Factura</th><th>Hace</th><th style="text-align:right;">Total</th><th style="text-align:right;">Llegó / retenido</th><th style="text-align:right;">Saldo</th><th></th></tr></thead>
           <tbody id="finTablaPorCobrar"></tbody>
         </table></div>
         <div class="empty-state" id="finPorCobrarEmpty" style="display:none;">Todo cobrado. 🎉</div>
+        <div id="finFormPagoRecibido" class="fin-pago-form" style="display:none;">
+          <h4 id="finPrTitulo" style="margin:0 0 10px;"></h4>
+          <div class="form-grid">
+            <div><label for="finPrFecha">Fecha en que llegó</label><input type="date" id="finPrFecha" /></div>
+            <div><label for="finPrValor">¿Cuánto llegó al banco?</label><input type="number" id="finPrValor" min="0" step="1" inputmode="numeric" /></div>
+            <div><label for="finPrTipo">La diferencia es…</label>
+              <select id="finPrTipo">
+                <option value="retefuente">Retención en la fuente</option>
+                <option value="reteica">ReteICA</option>
+                <option value="reteiva">ReteIVA</option>
+                <option value="parcial">Pago parcial (todavía debe)</option>
+                <option value="otros">Descuento / otro</option>
+              </select></div>
+            <div><label for="finPrRef">Referencia del banco (opcional)</label><input id="finPrRef" maxlength="120" placeholder="Ej: Transferencia ARRUBLA DEVIS" /></div>
+          </div>
+          <p id="finPrDiferencia" class="sub" style="margin:10px 0 0;"></p>
+          <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
+            <button class="btn-primary" style="width:auto; margin-top:0;" id="finPrGuardar" type="button">Guardar pago</button>
+            <button class="btn-secondary" style="width:auto; margin-top:0;" id="finPrCancelar" type="button">Cancelar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Retenciones que te han hecho este año</h3>
+        <p class="sub" style="margin:-4px 0 12px;">Son anticipo de tu renta: pide el certificado de retención a cada cliente para descontarlas en la declaración.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Cliente</th><th style="text-align:right;">Retefuente</th><th style="text-align:right;">ReteICA</th><th style="text-align:right;">ReteIVA</th><th>Certificado</th></tr></thead>
+          <tbody id="finTablaRetenciones"></tbody>
+        </table></div>
+        <div class="empty-state" id="finRetencionesEmpty" style="display:none;">Todavía no hay retenciones registradas este año.</div>
       </div>
 
       <div class="card">
