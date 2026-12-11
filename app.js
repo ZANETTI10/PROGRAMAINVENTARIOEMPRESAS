@@ -1284,15 +1284,15 @@ function construirDetalleEquipoHtml(r) {
       </div>
     </div>`;
 
-  const seccionAcceso = (r.usuario_admin || r.password_admin) ? `
+  const seccionAcceso = (r.usuario_admin || r.password_admin_cifrada) ? `
     <div class="equipo-detalle-seccion">
       <h4>Acceso (administrador local)</h4>
       <div class="equipo-detalle-grid">
         ${datoHtml("Usuario", r.usuario_admin)}
         <div class="dato pw-cell">
           <span class="et">Contraseña</span>
-          <span class="pw-value" data-pw-hidden="${escapeAttr(r.password_admin || "")}">${r.password_admin ? "••••••••" : "—"}</span>
-          ${r.password_admin ? '<button class="reveal-btn" data-toggle-pw type="button">ver</button>' : ""}
+          <span class="pw-value" data-pw-tabla="equipos" data-pw-id="${escapeAttr(r.id)}">${r.password_admin_cifrada ? "••••••••" : "—"}</span>
+          ${r.password_admin_cifrada ? '<button class="reveal-btn" data-toggle-pw type="button">ver</button>' : ""}
         </div>
       </div>
     </div>` : "";
@@ -1423,14 +1423,30 @@ function cerrarDetalleEquipo() {
   $("equipoDetalleOverlay").dataset.equipoId = "";
 }
 
+// Las contraseñas viven cifradas en la base de datos. "ver" las pide una por
+// una (queda registrado quién la vio) y se vuelven a ocultar solas a los 30 s.
+async function alternarPassword(btn) {
+  const span = btn.previousElementSibling;
+  if (!span) return;
+  if (span.dataset.shown === "1") {
+    clearTimeout(Number(span.dataset.timer || 0));
+    span.textContent = "••••••••"; span.dataset.shown = "0"; btn.textContent = "ver";
+    return;
+  }
+  btn.disabled = true;
+  const { data, error } = await sb.rpc("ver_password", { p_tabla: span.dataset.pwTabla, p_id: span.dataset.pwId });
+  btn.disabled = false;
+  if (error) { toast("No se pudo mostrar: " + error.message, true); return; }
+  span.textContent = data || "(vacía)";
+  span.dataset.shown = "1";
+  btn.textContent = "ocultar";
+  span.dataset.timer = String(setTimeout(() => { if (span.dataset.shown === "1") alternarPassword(btn); }, 30000));
+}
+
 $("equipoDetalleBody").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-toggle-pw]");
   if (!btn) return;
-  const span = btn.previousElementSibling;
-  const shown = span.dataset.shown === "1";
-  span.textContent = shown ? "••••••••" : (span.dataset.pwHidden || "(vacía)");
-  span.dataset.shown = shown ? "0" : "1";
-  btn.textContent = shown ? "ver" : "ocultar";
+  alternarPassword(btn);
 });
 
 $("equipoDetalleBody").addEventListener("click", async (e) => {
@@ -1743,8 +1759,8 @@ async function cargarCredenciales() {
     tr.innerHTML = `
       <td>${escapeHtml(r.servicio)}</td><td>${escapeHtml(r.usuario)}</td>
       <td class="pw-cell">
-        <span class="pw-value" data-pw-hidden="${escapeAttr(r.password || "")}">••••••••</span>
-        <button class="reveal-btn" data-toggle-pw>ver</button>
+        <span class="pw-value" data-pw-tabla="credenciales" data-pw-id="${escapeAttr(r.id)}">${r.password_cifrada ? "••••••••" : "—"}</span>
+        ${r.password_cifrada ? '<button class="reveal-btn" data-toggle-pw type="button">ver</button>' : ""}
       </td>
       <td>${escapeHtml(r.notas)}</td>
       <td class="actions-cell">
@@ -1756,13 +1772,7 @@ async function cargarCredenciales() {
   });
 
   tbody.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const span = btn.previousElementSibling;
-      const shown = span.dataset.shown === "1";
-      span.textContent = shown ? "••••••••" : (span.dataset.pwHidden || "(vacía)");
-      span.dataset.shown = shown ? "0" : "1";
-      btn.textContent = shown ? "ver" : "ocultar";
-    });
+    btn.addEventListener("click", () => alternarPassword(btn));
   });
 
   tbody.querySelectorAll("[data-editar-cred]").forEach((b) => {
@@ -1800,7 +1810,7 @@ $("btnExportarCredenciales").addEventListener("click", async () => {
   const nombreEmpresa = empresas.find((e) => e.id === empresaCredActual)?.nombre || "empresa";
 
   const filas = (data || []).map((r) => ({
-    Servicio: r.servicio, Usuario: r.usuario, Contraseña: r.password, Notas: r.notas,
+    Servicio: r.servicio, Usuario: r.usuario, Contraseña: r.password_cifrada ? "(cifrada — ver en la app)" : "", Notas: r.notas,
   }));
   exportarExcel(filas, `Credenciales - ${nombreEmpresa}.xlsx`, "Credenciales");
 });
@@ -3656,8 +3666,8 @@ async function cargarPersonal() {
     tr.innerHTML = `
       <td>${escapeHtml(r.servicio)}</td><td>${escapeHtml(r.usuario)}</td>
       <td class="pw-cell">
-        <span class="pw-value" data-pw-hidden="${escapeAttr(r.password || "")}">••••••••</span>
-        <button class="reveal-btn" data-toggle-pw>ver</button>
+        <span class="pw-value" data-pw-tabla="personales" data-pw-id="${escapeAttr(r.id)}">${r.password_cifrada ? "••••••••" : "—"}</span>
+        ${r.password_cifrada ? '<button class="reveal-btn" data-toggle-pw type="button">ver</button>' : ""}
       </td>
       <td>${escapeHtml(r.notas)}</td>
       <td class="actions-cell">
@@ -3669,13 +3679,7 @@ async function cargarPersonal() {
   });
 
   tbody.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const span = btn.previousElementSibling;
-      const shown = span.dataset.shown === "1";
-      span.textContent = shown ? "••••••••" : (span.dataset.pwHidden || "(vacía)");
-      span.dataset.shown = shown ? "0" : "1";
-      btn.textContent = shown ? "ver" : "ocultar";
-    });
+    btn.addEventListener("click", () => alternarPassword(btn));
   });
 
   tbody.querySelectorAll("[data-editar-personal]").forEach((b) => {
