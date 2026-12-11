@@ -290,6 +290,11 @@ button:active { transform: translateY(1px); }
 .rep-cobro label:has(input:checked) { border-color:var(--accent); background:rgba(56,189,248,0.08); }
 .rep-cobro label:has(input[value="cobrar"]:checked) { border-color:#f5a524; background:rgba(245,165,36,0.10); }
 .pill.pill-cobrar { font-family:inherit; letter-spacing:0; background:rgba(245,165,36,0.14); color:#f5a524; border-color:rgba(245,165,36,0.35); }
+.rep-repuesto { display:grid; grid-template-columns: 2fr 80px 1.3fr 1.5fr auto; gap:10px; align-items:end; padding:12px; border:1px solid var(--border); border-radius:10px; margin-bottom:10px; }
+.rep-repuesto label { font-size:0.72rem; }
+.rep-repuesto input, .rep-repuesto select { margin:0; }
+.rep-repuesto .rep-quitar { margin-bottom:6px; }
+@media (max-width: 720px) { .rep-repuesto { grid-template-columns: 1fr 90px; } .rep-repuesto .rep-rp-sum, .rep-repuesto .rep-rp-prov { grid-column: 1 / -1; } .rep-repuesto .rep-quitar { grid-column: 1 / -1; justify-self: end; margin:0; } }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -1384,6 +1389,17 @@ body.ficha-abierta { overflow: hidden; }
       </div>
 
       <div class="card">
+        <h3>Repuestos que suministramos</h3>
+        <p class="sub" style="margin:-4px 0 12px;">Lo que los técnicos registraron en los reportes. Pon cuánto costó y en cuánto se vende: el costo queda como gasto y la venta pasa a extras por facturar.</p>
+        <div class="dash-resumen" id="finRepuestosResumen" style="grid-template-columns:repeat(4, minmax(0,1fr)); margin-bottom:14px;"></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Cliente / sitio</th><th>Repuesto</th><th style="min-width:120px;">Costo c/u</th><th style="min-width:120px;">Venta c/u</th><th></th></tr></thead>
+          <tbody id="finTablaRepuestos"></tbody>
+        </table></div>
+        <div class="empty-state" id="finRepuestosEmpty" style="display:none;">No hay repuestos pendientes.</div>
+      </div>
+
+      <div class="card">
         <h3>Trabajos de reportes por cobrar</h3>
         <p class="sub" style="margin:-4px 0 12px;">Lo que los técnicos marcaron como "Pendiente facturar". Ponle el valor y pásalo a extras, o márcalo como "No se cobra".</p>
         <div class="table-wrap"><table>
@@ -1492,10 +1508,23 @@ body.ficha-abierta { overflow: hidden; }
           <label>6. ¿Cómo se cobra este trabajo?</label>
           <div class="rep-cobro" role="radiogroup" aria-label="Cómo se cobra">
             <label><input type="radio" name="repCobro" value="contrato" checked /> <span>Entra en el contrato</span></label>
-            <label><input type="radio" name="repCobro" value="cobrar" /> <span>💲 Pendiente facturar</span></label>
+            <label id="repCobroOpcionCobrar"><input type="radio" name="repCobro" value="cobrar" /> <span>💲 Pendiente facturar</span></label>
             <label><input type="radio" name="repCobro" value="sin_cobro" /> <span>No se cobra</span></label>
           </div>
           <span class="sub" id="repCobroAyuda" style="display:block; margin-top:6px;">Si es un trabajo extra, persona o sitio nuevo, marca "Pendiente facturar". Arrow pone el valor.</span>
+        </div>
+
+        <div class="rep-paso">
+          <label>7. ¿Llevaste algún repuesto?</label>
+          <div class="rep-cobro" role="radiogroup" aria-label="Llevaste repuesto">
+            <label><input type="radio" name="repLlevoRepuesto" value="no" checked /> <span>No</span></label>
+            <label><input type="radio" name="repLlevoRepuesto" value="si" /> <span>🔧 Sí, llevé repuesto</span></label>
+          </div>
+          <div id="repRepuestosWrap" style="display:none; margin-top:12px;">
+            <div id="repRepuestosLista"></div>
+            <button class="btn-secondary" type="button" id="btnRepAgregarRepuesto" style="width:auto; margin-top:4px;">+ Otro repuesto</button>
+          </div>
+          <datalist id="repProveedoresLista"></datalist>
         </div>
 
         <div class="rep-rapido">

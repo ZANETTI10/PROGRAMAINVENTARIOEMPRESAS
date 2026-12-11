@@ -62,6 +62,7 @@ async function cargarFinanzas() {
     finCargarGastosMes(),
     finCargarExtras(),
     finCargarRepPorFacturar(),
+    finCargarRepuestos(),
     finCargarReservas(),
     finCargarHistorico(),
   ]);
@@ -216,6 +217,81 @@ async function finCobrarReporte(id) {
   cargarFinanzas();
 }
 
+// ---------- Repuestos suministrados (trazabilidad: dónde se compró, costo, venta, ganancia) ----------
+let finRepuestos = [];
+
+async function finCargarRepuestos() {
+  const { desde, hasta } = finRangoMes(finMes);
+  const [{ data: pend }, { data: mes }] = await Promise.all([
+    sb.from("fin_repuestos_por_cobrar").select("*").order("fecha", { ascending: false }),
+    sb.from("fin_cargos").select("cantidad, valor_unitario, costo_unitario").not("repuesto_id", "is", null)
+      .neq("estado", "anulado").gte("fecha", desde).lt("fecha", hasta),
+  ]);
+  finRepuestos = pend || [];
+  const venta = (mes || []).reduce((t, x) => t + x.cantidad * x.valor_unitario, 0);
+  const costo = (mes || []).reduce((t, x) => t + x.cantidad * x.costo_unitario, 0);
+  const ganancia = venta - costo;
+  const margen = venta > 0 ? Math.round((ganancia / venta) * 100) : 0;
+  const tile = (l, v, c = "") => `<div class="dash-resumen-item"><div class="stat-label">${l}</div><div class="stat-value" style="font-size:1.2rem;${c}">${v}</div></div>`;
+  $("finRepuestosResumen").innerHTML =
+    tile("Vendido este mes", finPeso(venta)) + tile("Costo", finPeso(costo)) +
+    tile("Ganancia", finPeso(ganancia), "color:var(--ok);") + tile("Margen promedio", margen + "%");
+
+  $("finTablaRepuestos").innerHTML = finRepuestos.map((r) => {
+    const cliente = r.es_ocasionales ? (r.cliente_ocasional || "Cliente ocasional") : r.empresa;
+    return `<tr>
+      <td>${finEsc(r.fecha)}</td>
+      <td><strong>${finEsc(cliente)}</strong>${r.usuario_area ? `<br><span class="sub">${finEsc(r.usuario_area)}</span>` : ""}</td>
+      <td style="white-space:normal; min-width:200px;">${finEsc(r.descripcion)} ×${finEsc(r.cantidad)}<br><span class="sub">Comprado en ${finEsc(r.proveedor || "—")} · ${finEsc(r.tecnico_nombre || "")}</span></td>
+      <td><input type="number" min="0" step="1000" inputmode="numeric" placeholder="$ costo" data-fin-rp-costo="${finEsc(r.repuesto_id)}" style="margin:0;" /></td>
+      <td><input type="number" min="1" step="1000" inputmode="numeric" placeholder="$ venta" data-fin-rp-venta="${finEsc(r.repuesto_id)}" style="margin:0;" /></td>
+      <td class="actions-cell"><button class="icon-btn" data-fin-cobrar-rp="${finEsc(r.repuesto_id)}">Pasar a cobro</button></td>
+    </tr>`;
+  }).join("");
+  $("finRepuestosEmpty").style.display = finRepuestos.length ? "none" : "block";
+}
+
+async function finCobrarRepuesto(id) {
+  const r = finRepuestos.find((x) => x.repuesto_id === id);
+  if (!r) return;
+  const costo = Math.round(Number(document.querySelector(`[data-fin-rp-costo="${CSS.escape(id)}"]`)?.value || 0));
+  const venta = Math.round(Number(document.querySelector(`[data-fin-rp-venta="${CSS.escape(id)}"]`)?.value));
+  if (!Number.isFinite(costo) || costo < 0) return toast("El costo no puede ser negativo.", true);
+  if (!Number.isFinite(venta) || venta <= 0) return toast("Escribe en cuánto se vende (mayor a 0).", true);
+  if (venta < costo && !window.confirm("La venta es menor que el costo (pierdes plata). ¿Seguir igual?")) return;
+  const cliente = r.es_ocasionales ? (r.cliente_ocasional || "Cliente ocasional") : r.empresa;
+  const cantidad = Number(r.cantidad) || 1;
+
+  let gastoId = null;
+  if (costo > 0) {
+    const { data: g, error: eg } = await sb.from("fin_gastos").insert({
+      fecha: r.fecha, tipo: "operativo", categoria: "repuestos",
+      proveedor: r.proveedor || null,
+      descripcion: `Repuesto: ${r.descripcion} x${cantidad} (${cliente})`.slice(0, 300),
+      valor: costo * cantidad, cliente_id: r.fin_cliente_id || null,
+      pagado: true, fecha_pago: r.fecha,
+    }).select("id").single();
+    if (eg) return toast("No se pudo registrar el gasto: " + eg.message, true);
+    gastoId = g.id;
+  }
+  const { error } = await sb.from("fin_cargos").insert({
+    cliente_id: r.fin_cliente_id || null,
+    cliente_nombre: r.fin_cliente_id ? null : String(cliente).slice(0, 150),
+    empresa_id: r.empresa_id, reporte_id: r.reporte_id, repuesto_id: r.repuesto_id,
+    fecha: r.fecha,
+    descripcion: ("SUMINISTRO " + r.descripcion).toUpperCase().slice(0, 300),
+    cantidad, valor_unitario: venta, costo_unitario: costo,
+    proveedor: r.proveedor || null, gasto_id: gastoId,
+    factura_aparte: !r.fin_cliente_id,
+  });
+  if (error) {
+    if (gastoId) await sb.from("fin_gastos").delete().eq("id", gastoId);
+    return toast("No se pudo pasar a cobro: " + error.message, true);
+  }
+  toast(`Listo: ganancia de ${finPeso((venta - costo) * cantidad)}.`);
+  cargarFinanzas();
+}
+
 async function finCargarReservas() {
   const { data } = await sb.from("fin_reservas_saldo").select("*").order("nombre");
   const filas = data || [];
@@ -339,6 +415,8 @@ $("view-finanzas").addEventListener("click", async (e) => {
     if (error) return toast("No se pudo borrar: " + error.message, true);
     toast("Borrado.");
     cargarFinanzas();
+  } else if (b.dataset.finCobrarRp) {
+    await finCobrarRepuesto(b.dataset.finCobrarRp);
   } else if (b.dataset.finCobrarRep) {
     await finCobrarReporte(b.dataset.finCobrarRep);
   } else if (b.dataset.finNocobrarRep) {

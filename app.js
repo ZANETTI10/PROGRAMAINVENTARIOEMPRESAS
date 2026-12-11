@@ -1856,6 +1856,16 @@ function esEmpresaOcasionales(id) {
 function cobroReporte() {
   return document.querySelector('input[name="repCobro"]:checked')?.value || "contrato";
 }
+// En empresas de contrato fijo no existe "Pendiente facturar" (los repuestos sí se cobran, en el paso 7).
+function actualizarOpcionesCobro() {
+  const fijo = esEmpresaContratoFijo(empresaRepActual);
+  $("repCobroOpcionCobrar").style.display = fijo ? "none" : "";
+  if (fijo && cobroReporte() === "cobrar") ponerCobroReporte("contrato");
+  $("repCobroAyuda").textContent = fijo
+    ? "Esta empresa tiene contrato fijo: el soporte ya está incluido. Si llevaste repuesto, regístralo en el paso 7."
+    : 'Si es un trabajo extra, persona o sitio nuevo, marca "Pendiente facturar". Arrow pone el valor.';
+}
+
 function ponerCobroReporte(v) {
   const r = document.querySelector(`input[name="repCobro"][value="${v}"]`);
   if (r) r.checked = true;
@@ -1864,6 +1874,8 @@ function ponerCobroReporte(v) {
 async function actualizarCampoClienteOcasional() {
   const es = esEmpresaOcasionales(empresaRepActual);
   if (!reporteEditandoId) ponerCobroReporte(es ? "cobrar" : "contrato");
+  actualizarOpcionesCobro();
+  cargarProveedoresRepuestos();
   $("repClienteOcasionalWrap").style.display = es ? "" : "none";
   if (!es) { $("repClienteOcasional").value = ""; return; }
   const { data } = await sb.from("reportes_trabajo").select("cliente_ocasional")
@@ -1871,6 +1883,90 @@ async function actualizarCampoClienteOcasional() {
   const nombres = [...new Set((data || []).map((r) => (r.cliente_ocasional || "").trim()).filter(Boolean))]
     .sort((x, y) => x.localeCompare(y, "es"));
   $("repClienteOcasionalLista").innerHTML = nombres.map((n) => `<option value="${escapeAttr(n)}"></option>`).join("");
+}
+
+// ---- Repuestos del reporte (sin valores; la plata la pone Arrow en Finanzas) ----
+function filaRepuestoHtml(d = {}) {
+  return `
+    <div class="rep-repuesto" data-repuesto-id="${escapeAttr(d.id || "")}">
+      <div><label>Repuesto</label><input class="rp-desc" maxlength="150" placeholder="Ej: Unidad fusora HP, disco SSD 480GB" value="${escapeAttr(d.descripcion || "")}" /></div>
+      <div><label>Cantidad</label><input class="rp-cant" type="number" min="1" max="1000" step="1" inputmode="numeric" value="${escapeAttr(d.cantidad ?? 1)}" /></div>
+      <div class="rep-rp-sum"><label>¿Quién lo puso?</label>
+        <select class="rp-sum">
+          <option value="nosotros" ${d.suministra !== "cliente" ? "selected" : ""}>Lo suministramos nosotros</option>
+          <option value="cliente" ${d.suministra === "cliente" ? "selected" : ""}>Lo puso el cliente</option>
+        </select></div>
+      <div class="rep-rp-prov" ${d.suministra === "cliente" ? 'style="visibility:hidden;"' : ""}><label>¿Dónde se compró?</label><input class="rp-prov" list="repProveedoresLista" maxlength="120" placeholder="Ej: Compuservicios, Mercado Libre" value="${escapeAttr(d.proveedor || "")}" /></div>
+      <button class="icon-btn danger rep-quitar" type="button" title="Quitar repuesto" aria-label="Quitar repuesto">✕</button>
+    </div>`;
+}
+
+function agregarFilaRepuesto(d) {
+  $("repRepuestosLista").insertAdjacentHTML("beforeend", filaRepuestoHtml(d));
+}
+
+function mostrarRepuestos(si) {
+  document.querySelector(`input[name="repLlevoRepuesto"][value="${si ? "si" : "no"}"]`).checked = true;
+  $("repRepuestosWrap").style.display = si ? "" : "none";
+  if (si && !$("repRepuestosLista").children.length) agregarFilaRepuesto();
+}
+
+function limpiarRepuestos() {
+  $("repRepuestosLista").innerHTML = "";
+  mostrarRepuestos(false);
+}
+
+document.querySelectorAll('input[name="repLlevoRepuesto"]').forEach((r) =>
+  r.addEventListener("change", () => mostrarRepuestos(r.value === "si" && r.checked)));
+$("btnRepAgregarRepuesto").addEventListener("click", () => agregarFilaRepuesto());
+$("repRepuestosLista").addEventListener("click", (e) => {
+  if (!e.target.closest(".rep-quitar")) return;
+  e.target.closest(".rep-repuesto").remove();
+  if (!$("repRepuestosLista").children.length) mostrarRepuestos(false);
+});
+$("repRepuestosLista").addEventListener("change", (e) => {
+  if (!e.target.classList.contains("rp-sum")) return;
+  const prov = e.target.closest(".rep-repuesto").querySelector(".rep-rp-prov");
+  prov.style.visibility = e.target.value === "cliente" ? "hidden" : "";
+});
+
+// Lee y valida los repuestos del formulario. Lanza Error con un mensaje claro.
+function leerRepuestos() {
+  if (document.querySelector('input[name="repLlevoRepuesto"]:checked')?.value !== "si") return [];
+  return [...$("repRepuestosLista").querySelectorAll(".rep-repuesto")].map((f, i) => {
+    const descripcion = f.querySelector(".rp-desc").value.trim();
+    const cantidad = Number(f.querySelector(".rp-cant").value);
+    const suministra = f.querySelector(".rp-sum").value === "cliente" ? "cliente" : "nosotros";
+    const proveedor = suministra === "nosotros" ? f.querySelector(".rp-prov").value.trim() : "";
+    if (!descripcion) throw new Error(`Escribe qué repuesto fue (repuesto ${i + 1}).`);
+    if (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > 1000) throw new Error(`La cantidad del repuesto ${i + 1} debe ser mayor a 0.`);
+    if (suministra === "nosotros" && !proveedor) throw new Error(`Escribe dónde se compró el repuesto ${i + 1}.`);
+    return { id: f.dataset.repuestoId || null, descripcion, cantidad, suministra, proveedor: proveedor || null };
+  });
+}
+
+// Guarda los repuestos de un reporte: actualiza los que ya existían, crea los nuevos y borra los quitados.
+async function guardarRepuestosReporte(reporteId, repuestos) {
+  const { data: actuales } = await sb.from("reportes_repuestos").select("id").eq("reporte_id", reporteId);
+  const quedan = new Set(repuestos.filter((r) => r.id).map((r) => r.id));
+  const borrar = (actuales || []).map((x) => x.id).filter((id) => !quedan.has(id));
+  if (borrar.length) {
+    const { error } = await sb.from("reportes_repuestos").delete().in("id", borrar);
+    if (error) throw error;
+  }
+  for (const r of repuestos) {
+    const fila = { reporte_id: reporteId, descripcion: r.descripcion, cantidad: r.cantidad, suministra: r.suministra, proveedor: r.proveedor };
+    const { error } = r.id
+      ? await sb.from("reportes_repuestos").update(fila).eq("id", r.id)
+      : await sb.from("reportes_repuestos").insert(fila);
+    if (error) throw error;
+  }
+}
+
+async function cargarProveedoresRepuestos() {
+  const { data } = await sb.from("reportes_repuestos").select("proveedor").not("proveedor", "is", null).limit(500);
+  const nombres = [...new Set((data || []).map((r) => (r.proveedor || "").trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es"));
+  $("repProveedoresLista").innerHTML = nombres.map((n) => `<option value="${escapeAttr(n)}"></option>`).join("");
 }
 
 // Al elegir un equipo, si todavía no se escribió a quién se ayudó, se
@@ -1951,6 +2047,8 @@ $("btnGuardarReporte").addEventListener("click", async () => {
   if (!usuarioAyudado) { $("reporteError").textContent = "Escribe a quién le ayudaste (nombre y área)."; $("repUsuarioArea").focus(); return; }
   if (!descripcion) { $("reporteError").textContent = "Cuenta qué pasó."; $("repDescripcion").focus(); return; }
   if (!tecnico) { $("reporteError").textContent = "Indica qué técnico atendió el caso (en Más detalles)."; return; }
+  let repuestos;
+  try { repuestos = leerRepuestos(); } catch (e) { $("reporteError").textContent = e.message; return; }
 
   const pendienteVinculado = $("repPendiente").value || null;
   const marcarPendienteHecho = $("repMarcarPendienteHecho").checked;
@@ -2004,10 +2102,16 @@ $("btnGuardarReporte").addEventListener("click", async () => {
     }
 
     botonGuardar.textContent = "Guardando…";
-    const { error } = reporteEditandoId
-      ? await sb.from("reportes_trabajo").update(registro).eq("id", reporteEditandoId)
-      : await sb.from("reportes_trabajo").insert(registro);
+    const { data: guardado, error } = reporteEditandoId
+      ? await sb.from("reportes_trabajo").update(registro).eq("id", reporteEditandoId).select("id").single()
+      : await sb.from("reportes_trabajo").insert(registro).select("id").single();
     if (error) { $("reporteError").textContent = "Error al guardar: " + error.message; return; }
+    try {
+      await guardarRepuestosReporte(guardado?.id || reporteEditandoId, repuestos);
+    } catch (e) {
+      $("reporteError").textContent = "El reporte se guardó, pero hubo un error con los repuestos: " + e.message;
+      return;
+    }
 
     toast(reporteEditandoId ? "Reporte actualizado." : "Reporte guardado.");
     if (!facturarPendiente && pendienteVinculado && marcarPendienteHecho) {
@@ -2028,6 +2132,7 @@ function cancelarEdicionReporte() {
   reporteEditandoId = null;
   if (typeof ponerCobroReporte === "function") ponerCobroReporte(esEmpresaOcasionales(empresaRepActual) ? "cobrar" : "contrato");
   if ($("repClienteOcasional")) $("repClienteOcasional").value = "";
+  if ($("repRepuestosLista")) limpiarRepuestos();
   $("repFecha").value = fechaLocalHoy();
   $("repTipo").value = "presencial";
   $("repHoraInicio").value = horaActual();
@@ -2064,7 +2169,7 @@ async function cargarReportes() {
   if (!empresaRepActual) { pintarListaReportes(); return; }
 
   const { data, error } = await sb
-    .from("reportes_trabajo").select("*, equipos(nombre_red, tipo_equipo, responsable), pendientes(titulo)")
+    .from("reportes_trabajo").select("*, equipos(nombre_red, tipo_equipo, responsable), pendientes(titulo), reportes_repuestos(id, descripcion, cantidad, suministra, proveedor)")
     .eq("empresa_id", empresaRepActual)
     .order("fecha", { ascending: false })
     .order("hora_inicio", { ascending: false })
@@ -2098,7 +2203,7 @@ function pintarListaReportes() {
   const soloCobrar = $("repSoloCobrar")?.checked;
   const base = soloCobrar ? reportesCache.filter((r) => r.cobro === "cobrar") : reportesCache;
   const filtrados = q
-    ? base.filter((r) => [r.usuario_area, r.cliente_ocasional, r.descripcion, r.solucion, r.tecnico_nombre, r.equipos?.nombre_red]
+    ? base.filter((r) => [r.usuario_area, r.cliente_ocasional, r.descripcion, r.solucion, r.tecnico_nombre, r.equipos?.nombre_red, ...(r.reportes_repuestos || []).map((p) => p.descripcion + " " + (p.proveedor || ""))]
         .some((v) => (v || "").toLowerCase().includes(q)))
     : base;
 
@@ -2137,6 +2242,7 @@ function pintarListaReportes() {
         </div>
         <div class="rep-que">${escapeHtml(r.descripcion)}</div>
         ${r.solucion ? `<div class="rep-como">✓ ${escapeHtml(r.solucion)}</div>` : ""}
+        ${(r.reportes_repuestos || []).map((p) => `<div class="rep-extra">🔧 ${escapeHtml(p.descripcion)} ×${escapeHtml(p.cantidad)} · ${p.suministra === "cliente" ? "lo puso el cliente" : "lo suministramos" + (p.proveedor ? " (comprado en " + escapeHtml(p.proveedor) + ")" : "")}</div>`).join("")}
         ${r.recomendaciones ? `<div class="rep-extra">Recomendación: ${escapeHtml(r.recomendaciones)}</div>` : ""}
         ${extras ? `<div class="rep-extra">${extras}</div>` : ""}
         ${fotos.length ? `<div class="rep-fotos">${fotos.map((u) => `<a href="${escapeAttr(u)}" target="_blank" rel="noopener"><img src="${escapeAttr(u)}" alt="foto del reporte" /></a>`).join("")}</div>` : ""}
@@ -2185,6 +2291,10 @@ async function editarReporte(r) {
   $("repUsuarioArea").value = r.usuario_area || "";
   $("repClienteOcasional").value = r.cliente_ocasional || "";
   ponerCobroReporte(r.cobro || "contrato");
+  actualizarOpcionesCobro();
+  $("repRepuestosLista").innerHTML = "";
+  (r.reportes_repuestos || []).forEach((rp) => agregarFilaRepuesto(rp));
+  mostrarRepuestos((r.reportes_repuestos || []).length > 0);
   $("repNumeroContacto").value = r.numero_contacto || "";
   $("repPendienteFacturar").checked = false;
   $("repDescripcion").value = r.descripcion || "";
@@ -2390,7 +2500,7 @@ async function cargarReportesPorDia() {
 
 $("btnExportarReportes").addEventListener("click", async () => {
   if (!empresaRepActual) { toast("Selecciona una empresa primero.", true); return; }
-  const { data, error } = await sb.from("reportes_trabajo").select("*, equipos(nombre_red, tipo_equipo, responsable)").eq("empresa_id", empresaRepActual).order("fecha", { ascending: false });
+  const { data, error } = await sb.from("reportes_trabajo").select("*, equipos(nombre_red, tipo_equipo, responsable), reportes_repuestos(descripcion, cantidad, suministra, proveedor)").eq("empresa_id", empresaRepActual).order("fecha", { ascending: false });
   if (error) { toast("Error al exportar: " + error.message, true); return; }
   const nombreEmpresa = empresas.find((e) => e.id === empresaRepActual)?.nombre || "empresa";
 
@@ -2399,6 +2509,7 @@ $("btnExportarReportes").addEventListener("click", async () => {
     "Hora inicio": r.hora_inicio, "Hora fin": r.hora_fin,
     Equipo: r.equipos ? (r.equipos.nombre_red || r.equipos.responsable || r.equipos.tipo_equipo) : "",
     "Persona atendida": r.usuario_area, Sitio: r.cliente_ocasional || "",
+    Repuestos: (r.reportes_repuestos || []).map((p) => `${p.descripcion} x${p.cantidad} (${p.suministra === "cliente" ? "puso el cliente" : "suministrado" + (p.proveedor ? ", comprado en " + p.proveedor : "")})`).join("; "),
     Cobro: r.cobro === "cobrar" ? "Pendiente facturar" : r.cobro === "sin_cobro" ? "No se cobra" : "Contrato", Contacto: r.numero_contacto, Técnico: r.tecnico_nombre, Descripción: r.descripcion, Solución: r.solucion,
     Recomendaciones: r.recomendaciones,
   }));
