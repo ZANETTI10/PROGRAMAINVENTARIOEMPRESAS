@@ -272,6 +272,7 @@ button:active { transform: translateY(1px); }
   color: var(--accent);
 }
 
+#view-finanzas .stat-value { font-size: clamp(1.05rem, 4.4vw, 1.7rem); overflow-wrap: anywhere; }
 .toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 20px; }
 .toolbar .field { min-width: 230px; }
 .toolbar label { margin-top: 0; }
@@ -798,6 +799,10 @@ body.ficha-abierta { overflow: hidden; }
         <span>Pendientes</span>
         <span class="nav-alert-dot" id="navPendientesAlerta" style="display:none;" title="Hay pendientes vencidos"></span>
       </button>
+      <button class="nav-btn" data-view="finanzas" id="navFinanzas" style="display:none;">
+        <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="14.5" r="1.6" stroke="currentColor" stroke-width="1.6"/><path d="M6 6l9-3 1.5 3" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span>Finanzas</span>
+      </button>
       <button class="nav-btn" data-view="equipo" id="navEquipo" style="display:none;">
         <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.5" cy="8.5" r="2.3" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.3c2.6.3 4.7 2.2 4.7 5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <span>Equipo</span>
@@ -1246,6 +1251,137 @@ body.ficha-abierta { overflow: hidden; }
       </div>
     </section>
 
+    <!-- ---------- Vista: Finanzas (solo admin) ---------- -->
+    <section class="view" id="view-finanzas">
+      <div class="view-head">
+        <div class="view-icon"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="14.5" r="1.6" stroke="currentColor" stroke-width="1.6"/></svg></div>
+        <div>
+          <h1>Finanzas</h1>
+          <p class="sub">Solo tú ves esto. Lo que entró, lo que salió, cuánto gana SAG Tech y cuánto te queda.</p>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="field" style="min-width:180px;"><label for="finMes">Mes</label><input type="month" id="finMes" /></div>
+        <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnGasto" type="button">+ Gasto</button>
+        <button class="btn-secondary" id="finBtnPago" type="button">+ Me pagué</button>
+        <button class="btn-secondary" id="finBtnExtra" type="button">+ Extra por cobrar</button>
+      </div>
+
+      <div class="card" id="finFormGasto" style="display:none;">
+        <h3>Nuevo gasto</h3>
+        <div class="form-grid">
+          <div><label for="finGastoFecha">Fecha</label><input type="date" id="finGastoFecha" /></div>
+          <div><label for="finGastoTipo">Tipo</label>
+            <select id="finGastoTipo">
+              <option value="operativo">Gasto del negocio (repuestos, gasolina, celular, software…)</option>
+              <option value="equipo_trabajo">Técnicos / contratistas</option>
+              <option value="impuestos">Impuestos</option>
+              <option value="inversion">Inversión (equipos, herramientas, cursos)</option>
+              <option value="personal">Gasto personal con plata del negocio</option>
+            </select>
+          </div>
+          <div><label for="finGastoValor">Valor</label><input type="number" id="finGastoValor" min="1" step="1000" placeholder="$" /></div>
+          <div><label for="finGastoProveedor">A quién se le pagó</label><input id="finGastoProveedor" maxlength="120" placeholder="Ej: Tiger Computadores, Juanfer" /></div>
+          <div><label for="finGastoCliente">Para qué cliente (opcional)</label><select id="finGastoCliente"></select></div>
+          <div class="full"><label for="finGastoDescripcion">Qué se pagó</label><input id="finGastoDescripcion" maxlength="300" placeholder="Ej: Unidad fusora HP para el Hotel" /></div>
+        </div>
+        <button class="btn-primary" style="width:auto;" id="finGuardarGasto" type="button">Guardar gasto</button>
+      </div>
+
+      <div class="card" id="finFormPago" style="display:none;">
+        <h3>Me pagué</h3>
+        <div class="form-grid">
+          <div><label for="finPagoFecha">Fecha</label><input type="date" id="finPagoFecha" /></div>
+          <div><label for="finPagoValor">Valor</label><input type="number" id="finPagoValor" min="1" step="1000" placeholder="$" /></div>
+          <div class="full"><label for="finPagoConcepto">Concepto (opcional)</label><input id="finPagoConcepto" maxlength="300" placeholder="Pago a Arrow (utilidad del periodo)" /></div>
+        </div>
+        <button class="btn-primary" style="width:auto;" id="finGuardarPago" type="button">Guardar</button>
+      </div>
+
+      <div class="card" id="finFormExtra" style="display:none;">
+        <h3>Extra por cobrar</h3>
+        <p class="sub" style="margin:0 0 12px;">Se suma a la factura del mes de ese cliente (o va aparte si lo marcas). El día 10 te lo muestro antes de facturar.</p>
+        <div class="form-grid">
+          <div><label for="finExtraCliente">Cliente</label><select id="finExtraCliente"></select></div>
+          <div><label for="finExtraFecha">Fecha</label><input type="date" id="finExtraFecha" /></div>
+          <div><label for="finExtraCantidad">Cantidad</label><input type="number" id="finExtraCantidad" min="1" step="1" value="1" /></div>
+          <div><label for="finExtraValor">Precio al cliente (c/u)</label><input type="number" id="finExtraValor" min="1" step="1000" placeholder="$" /></div>
+          <div><label for="finExtraCosto">Lo que te costó (c/u)</label><input type="number" id="finExtraCosto" min="0" step="1000" placeholder="$ (0 si es solo mano de obra)" /></div>
+          <div><label for="finExtraProveedor">Proveedor (opcional)</label><input id="finExtraProveedor" maxlength="120" placeholder="Ej: Gaming Factory" /></div>
+          <div class="full"><label for="finExtraDescripcion">Descripción (sale así en la factura)</label><input id="finExtraDescripcion" maxlength="300" placeholder="Ej: Reparación y suministro unidad fusora impresora HP" /></div>
+          <div class="full"><label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" id="finExtraAparte" style="width:auto; margin:0;" /> Facturar aparte (no en la factura del soporte)</label></div>
+        </div>
+        <button class="btn-primary" style="width:auto;" id="finGuardarExtra" type="button">Guardar extra</button>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-card"><span class="stat-label">Facturado</span><span class="stat-value" id="finFacturado">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Ya cobrado</span><span class="stat-value" id="finCobrado">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Por cobrar</span><span class="stat-value" id="finPorCobrar" style="color:var(--warn);">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Gastos y técnicos</span><span class="stat-value" id="finGastos" style="color:var(--danger);">$0</span></div>
+      </div>
+      <div class="stats-row">
+        <div class="stat-card"><span class="stat-label">Ganancia del mes</span><span class="stat-value" id="finGanancia">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Inversiones y personales</span><span class="stat-value" id="finInversiones">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Me pagué</span><span class="stat-value" id="finPagadoArrow">$0</span></div>
+        <div class="stat-card"><span class="stat-label">Queda libre</span><span class="stat-value" id="finQuedaLibre">$0</span></div>
+      </div>
+
+      <div class="card">
+        <h3>Por cobrar</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Cliente</th><th>Factura</th><th>Fecha</th><th>Hace</th><th style="text-align:right;">Valor</th><th></th></tr></thead>
+          <tbody id="finTablaPorCobrar"></tbody>
+        </table></div>
+        <div class="empty-state" id="finPorCobrarEmpty" style="display:none;">Todo cobrado. 🎉</div>
+      </div>
+
+      <div class="card">
+        <h3>Extras pendientes por facturar</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Cliente</th><th>Descripción</th><th style="text-align:right;">Venta</th><th style="text-align:right;">Ganancia</th><th></th></tr></thead>
+          <tbody id="finTablaExtras"></tbody>
+        </table></div>
+        <div class="empty-state" id="finExtrasEmpty" style="display:none;">No hay extras pendientes.</div>
+      </div>
+
+      <div class="card">
+        <h3>Facturas del mes</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Factura</th><th>Cliente</th><th style="text-align:right;">Valor</th><th>Estado</th><th>Enviada a</th></tr></thead>
+          <tbody id="finTablaFacturas"></tbody>
+        </table></div>
+        <div class="empty-state" id="finFacturasEmpty" style="display:none;">No hay facturas este mes.</div>
+      </div>
+
+      <div class="card">
+        <h3>Gastos y pagos del mes</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th style="text-align:right;">Valor</th><th></th></tr></thead>
+          <tbody id="finTablaGastos"></tbody>
+        </table></div>
+        <div class="empty-state" id="finGastosEmpty" style="display:none;">Todavía no hay gastos este mes. Usa “+ Gasto”.</div>
+      </div>
+
+      <div class="card">
+        <h3>Reservas</h3>
+        <p class="sub" style="margin:0 0 12px;">Plata que conviene apartar para imprevistos, daños, impuestos y emergencias.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Reserva</th><th>Regla</th><th style="text-align:right;">Llevas</th></tr></thead>
+          <tbody id="finTablaReservas"></tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <h3>Últimos meses</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mes</th><th style="text-align:right;">Facturado</th><th style="text-align:right;">Gastos</th><th style="text-align:right;">Ganancia</th><th style="text-align:right;">Me pagué</th><th style="text-align:right;">Queda libre</th></tr></thead>
+          <tbody id="finTablaHistorico"></tbody>
+        </table></div>
+      </div>
+    </section>
+
     <!-- ---------- Vista: Reportes de trabajo ---------- -->
     <section class="view" id="view-reportes">
       <div class="view-head">
@@ -1606,5 +1742,6 @@ body.ficha-abierta { overflow: hidden; }
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="seguridad.js"></script>
+<script src="finanzas.js"></script>
 </body>
 </html>

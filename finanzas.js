@@ -1,0 +1,313 @@
+// ============================================================
+// Helpdesk TI — Finanzas (SOLO EL DUEÑO)
+// Todo lo de plata vive en tablas fin_* con RLS fin_es_dueno():
+// aunque otro usuario (técnico o admin) abriera esta vista, la base no le devuelve nada.
+// ============================================================
+
+const FIN_TIPOS_GASTO = {
+  operativo: "Gasto del negocio",
+  equipo_trabajo: "Técnicos / contratistas",
+  impuestos: "Impuestos",
+  inversion: "Inversión",
+  personal: "Gasto personal",
+};
+
+let finMes = null;          // "YYYY-MM"
+let finClientes = [];
+let finCargado = false;
+
+const finPeso = (n) =>
+  "$" + Math.round(Number(n || 0)).toLocaleString("es-CO");
+
+// Escapa texto para pintarlo en HTML (evita XSS con descripciones, proveedores, etc.)
+const finEsc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function finRangoMes(mes) {
+  const [y, m] = mes.split("-").map(Number);
+  const desde = `${mes}-01`;
+  const hasta = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); // 1° del mes siguiente
+  return { desde, hasta };
+}
+
+function finHoy() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+function finEsAdmin() {
+  return window.finEsDueno === true;
+}
+
+// ---------- Carga general ----------
+
+async function cargarFinanzas() {
+  if (!finEsAdmin()) return;
+  if (!finMes) {
+    finMes = finHoy().slice(0, 7);
+    $("finMes").value = finMes;
+  }
+  if (!finClientes.length) {
+    const { data } = await sb.from("fin_clientes").select("id, nombre_siigo, correo_facturacion, valor_mensual, contrato_fijo, valor_variable").eq("activo", true).order("nombre_siigo");
+    finClientes = data || [];
+    const opts = finClientes.map((c) => `<option value="${c.id}">${finEsc(c.nombre_siigo)}</option>`).join("");
+    $("finExtraCliente").innerHTML = opts;
+    $("finGastoCliente").innerHTML = `<option value="">— Ninguno —</option>` + opts;
+  }
+  await Promise.all([
+    finCargarResumen(),
+    finCargarPorCobrar(),
+    finCargarFacturasMes(),
+    finCargarGastosMes(),
+    finCargarExtras(),
+    finCargarReservas(),
+    finCargarHistorico(),
+  ]);
+  finCargado = true;
+}
+
+async function finCargarResumen() {
+  const { data } = await sb.from("fin_balance_mensual").select("*").eq("mes", `${finMes}-01`).maybeSingle();
+  const b = data || {};
+  const gastos = Number(b.gastos_operativos || 0) + Number(b.equipo_trabajo || 0) + Number(b.impuestos || 0);
+  $("finFacturado").textContent = finPeso(b.facturado);
+  $("finCobrado").textContent = finPeso(b.cobrado);
+  $("finPorCobrar").textContent = finPeso(b.por_cobrar);
+  $("finGastos").textContent = finPeso(gastos);
+  $("finGanancia").textContent = finPeso(b.ganancia_del_mes);
+  $("finInversiones").textContent = finPeso(Number(b.inversiones || 0) + Number(b.gastos_personales || 0));
+  $("finPagadoArrow").textContent = finPeso(b.pagado_a_arrow);
+  $("finQuedaLibre").textContent = finPeso(b.queda_libre);
+  $("finQuedaLibre").style.color = Number(b.queda_libre || 0) < 0 ? "var(--danger)" : "var(--ok)";
+  $("finGanancia").style.color = Number(b.ganancia_del_mes || 0) < 0 ? "var(--danger)" : "var(--ok)";
+}
+
+async function finCargarPorCobrar() {
+  const { data } = await sb.from("fin_facturas")
+    .select("id, numero, fecha, total, fin_clientes(nombre_siigo)")
+    .eq("pagada", false).neq("estado", "anulada").order("fecha");
+  const filas = data || [];
+  $("finTablaPorCobrar").innerHTML = filas.map((f) => {
+    const dias = Math.floor((Date.now() - new Date(f.fecha + "T00:00:00").getTime()) / 86400000);
+    const pill = dias > 30 ? "pill-bad" : "";
+    return `<tr>
+      <td>${finEsc(f.fin_clientes?.nombre_siigo)}</td>
+      <td>${finEsc(f.numero)}</td>
+      <td>${finEsc(f.fecha)}</td>
+      <td><span class="pill ${pill}">${dias === 0 ? "hoy" : dias === 1 ? "1 día" : dias + " días"}</span></td>
+      <td style="text-align:right;">${finPeso(f.total)}</td>
+      <td><button class="icon-btn" data-fin-pagada="${f.id}">Ya pagó</button></td>
+    </tr>`;
+  }).join("");
+  $("finPorCobrarEmpty").style.display = filas.length ? "none" : "block";
+}
+
+async function finCargarFacturasMes() {
+  const { desde, hasta } = finRangoMes(finMes);
+  const { data } = await sb.from("fin_facturas")
+    .select("numero, fecha, total, pagada, correo_enviado_a, fin_clientes(nombre_siigo)")
+    .gte("fecha", desde).lt("fecha", hasta).order("numero");
+  const filas = data || [];
+  $("finTablaFacturas").innerHTML = filas.map((f) => `<tr>
+      <td>${finEsc(f.numero)}</td>
+      <td>${finEsc(f.fin_clientes?.nombre_siigo)}</td>
+      <td style="text-align:right;">${finPeso(f.total)}</td>
+      <td>${f.pagada ? '<span class="pill pill-ok">Pagada</span>' : '<span class="pill">Por cobrar</span>'}</td>
+      <td style="color:var(--text-dim);">${finEsc(f.correo_enviado_a)}</td>
+    </tr>`).join("");
+  $("finFacturasEmpty").style.display = filas.length ? "none" : "block";
+}
+
+async function finCargarGastosMes() {
+  const { desde, hasta } = finRangoMes(finMes);
+  const [{ data: gastos }, { data: pagos }] = await Promise.all([
+    sb.from("fin_gastos").select("id, fecha, tipo, categoria, proveedor, descripcion, valor").gte("fecha", desde).lt("fecha", hasta).order("fecha", { ascending: false }),
+    sb.from("fin_pagos_propietario").select("id, fecha, concepto, valor").gte("fecha", desde).lt("fecha", hasta).order("fecha", { ascending: false }),
+  ]);
+  const filas = [
+    ...(gastos || []).map((g) => ({ ...g, _tabla: "fin_gastos", _tipo: FIN_TIPOS_GASTO[g.tipo] || g.tipo, _detalle: [g.proveedor, g.descripcion].filter(Boolean).join(" · ") })),
+    ...(pagos || []).map((p) => ({ ...p, _tabla: "fin_pagos_propietario", _tipo: "Me pagué", _detalle: p.concepto })),
+  ].sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+  $("finTablaGastos").innerHTML = filas.map((g) => `<tr>
+      <td>${finEsc(g.fecha)}</td>
+      <td><span class="pill">${finEsc(g._tipo)}</span></td>
+      <td style="white-space:normal;">${finEsc(g._detalle)}</td>
+      <td style="text-align:right;">${finPeso(g.valor)}</td>
+      <td><button class="icon-btn danger" data-fin-borrar="${g.id}" data-fin-tabla="${g._tabla}">Borrar</button></td>
+    </tr>`).join("");
+  $("finGastosEmpty").style.display = filas.length ? "none" : "block";
+}
+
+async function finCargarExtras() {
+  const { data } = await sb.from("fin_cargos")
+    .select("id, fecha, descripcion, cantidad, valor_unitario, costo_unitario, proveedor, factura_aparte, fin_clientes(nombre_siigo)")
+    .eq("estado", "pendiente").order("fecha");
+  const filas = data || [];
+  $("finTablaExtras").innerHTML = filas.map((x) => {
+    const venta = x.cantidad * x.valor_unitario;
+    const ganancia = x.cantidad * (x.valor_unitario - x.costo_unitario);
+    return `<tr>
+      <td>${finEsc(x.fin_clientes?.nombre_siigo)}</td>
+      <td style="white-space:normal;">${finEsc(x.descripcion)}${x.factura_aparte ? ' <span class="pill">Aparte</span>' : ""}</td>
+      <td style="text-align:right;">${finPeso(venta)}</td>
+      <td style="text-align:right; color:var(--ok);">${finPeso(ganancia)}</td>
+      <td><button class="icon-btn danger" data-fin-anular-extra="${x.id}">Quitar</button></td>
+    </tr>`;
+  }).join("");
+  $("finExtrasEmpty").style.display = filas.length ? "none" : "block";
+}
+
+async function finCargarReservas() {
+  const { data } = await sb.from("fin_reservas_saldo").select("*").order("nombre");
+  const filas = data || [];
+  $("finTablaReservas").innerHTML = filas.map((r) => `<tr>
+      <td>${finEsc(r.nombre)}</td>
+      <td>${r.porcentaje_ganancia != null ? finEsc(r.porcentaje_ganancia) + "% de la ganancia" : '<span style="color:var(--text-faint);">Por definir</span>'}</td>
+      <td style="text-align:right;">${finPeso(r.saldo)}</td>
+    </tr>`).join("");
+}
+
+async function finCargarHistorico() {
+  const { data } = await sb.from("fin_balance_mensual").select("*").order("mes", { ascending: false }).limit(6);
+  const filas = data || [];
+  const mesTxt = (m) => new Date(m + "T00:00:00").toLocaleDateString("es-CO", { month: "short", year: "numeric" });
+  $("finTablaHistorico").innerHTML = filas.map((b) => `<tr>
+      <td>${finEsc(mesTxt(b.mes))}</td>
+      <td style="text-align:right;">${finPeso(b.facturado)}</td>
+      <td style="text-align:right;">${finPeso(Number(b.gastos_operativos) + Number(b.equipo_trabajo) + Number(b.impuestos))}</td>
+      <td style="text-align:right; color:var(--ok);">${finPeso(b.ganancia_del_mes)}</td>
+      <td style="text-align:right;">${finPeso(b.pagado_a_arrow)}</td>
+      <td style="text-align:right;">${finPeso(b.queda_libre)}</td>
+    </tr>`).join("");
+}
+
+// ---------- Formularios rápidos ----------
+
+function finAbrirForm(cual) {
+  ["Gasto", "Pago", "Extra"].forEach((n) => {
+    $("finForm" + n).style.display = n === cual && $("finForm" + n).style.display !== "block" ? "block" : "none";
+  });
+  ["finGastoFecha", "finPagoFecha", "finExtraFecha"].forEach((id) => { if (!$(id).value) $(id).value = finHoy(); });
+}
+
+function finValor(id) {
+  const v = Number($(id).value);
+  if (!Number.isFinite(v) || v <= 0) throw new Error("El valor debe ser mayor a 0.");
+  return Math.round(v);
+}
+
+function finTexto(id, nombre, max = 300) {
+  const t = $(id).value.trim();
+  if (!t) throw new Error(`Escribe ${nombre}.`);
+  if (t.length > max) throw new Error(`${nombre} es muy largo (máx. ${max}).`);
+  return t;
+}
+
+async function finGuardar(tabla, registro, formId) {
+  const { error } = await sb.from(tabla).insert(registro);
+  if (error) { console.error(error); toast("No se pudo guardar: " + error.message, true); return; }
+  toast("Guardado.");
+  $(formId).querySelectorAll("input:not([type=date]), textarea").forEach((i) => { if (i.type === "checkbox") i.checked = false; else i.value = ""; });
+  $(formId).style.display = "none";
+  await cargarFinanzas();
+}
+
+$("finBtnGasto").addEventListener("click", () => finAbrirForm("Gasto"));
+$("finBtnPago").addEventListener("click", () => finAbrirForm("Pago"));
+$("finBtnExtra").addEventListener("click", () => finAbrirForm("Extra"));
+
+$("finGuardarGasto").addEventListener("click", async () => {
+  try {
+    await finGuardar("fin_gastos", {
+      fecha: $("finGastoFecha").value || finHoy(),
+      tipo: $("finGastoTipo").value,
+      categoria: $("finGastoTipo").value,
+      proveedor: $("finGastoProveedor").value.trim() || null,
+      descripcion: finTexto("finGastoDescripcion", "qué se pagó"),
+      valor: finValor("finGastoValor"),
+      cliente_id: $("finGastoCliente").value || null,
+      pagado: true,
+      fecha_pago: $("finGastoFecha").value || finHoy(),
+    }, "finFormGasto");
+  } catch (e) { toast(e.message, true); }
+});
+
+$("finGuardarPago").addEventListener("click", async () => {
+  try {
+    await finGuardar("fin_pagos_propietario", {
+      fecha: $("finPagoFecha").value || finHoy(),
+      valor: finValor("finPagoValor"),
+      concepto: $("finPagoConcepto").value.trim() || "Pago a Arrow (utilidad del periodo)",
+      periodo: `${finMes}-01`,
+    }, "finFormPago");
+  } catch (e) { toast(e.message, true); }
+});
+
+$("finGuardarExtra").addEventListener("click", async () => {
+  try {
+    const costo = Number($("finExtraCosto").value || 0);
+    if (!Number.isFinite(costo) || costo < 0) throw new Error("El costo no puede ser negativo.");
+    const cantidad = Number($("finExtraCantidad").value || 1);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) throw new Error("La cantidad debe ser mayor a 0.");
+    await finGuardar("fin_cargos", {
+      cliente_id: $("finExtraCliente").value,
+      fecha: $("finExtraFecha").value || finHoy(),
+      descripcion: finTexto("finExtraDescripcion", "la descripción").toUpperCase(),
+      cantidad,
+      valor_unitario: finValor("finExtraValor"),
+      costo_unitario: Math.round(costo),
+      proveedor: $("finExtraProveedor").value.trim() || null,
+      factura_aparte: $("finExtraAparte").checked,
+    }, "finFormExtra");
+  } catch (e) { toast(e.message, true); }
+});
+
+// ---------- Acciones en tablas ----------
+
+$("view-finanzas").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.finPagada) {
+    const { error } = await sb.from("fin_facturas").update({ pagada: true, fecha_pago: finHoy() }).eq("id", b.dataset.finPagada);
+    if (error) return toast("No se pudo marcar: " + error.message, true);
+    toast("Factura marcada como pagada.");
+    cargarFinanzas();
+  } else if (b.dataset.finBorrar) {
+    const tabla = b.dataset.finTabla;
+    if (!["fin_gastos", "fin_pagos_propietario"].includes(tabla)) return;
+    if (!window.confirm("¿Borrar este movimiento?")) return;
+    const { error } = await sb.from(tabla).delete().eq("id", b.dataset.finBorrar);
+    if (error) return toast("No se pudo borrar: " + error.message, true);
+    toast("Borrado.");
+    cargarFinanzas();
+  } else if (b.dataset.finAnularExtra) {
+    if (!window.confirm("¿Quitar este extra? No se va a facturar.")) return;
+    const { error } = await sb.from("fin_cargos").update({ estado: "anulado" }).eq("id", b.dataset.finAnularExtra);
+    if (error) return toast("No se pudo quitar: " + error.message, true);
+    cargarFinanzas();
+  }
+});
+
+$("finMes").addEventListener("change", () => {
+  finMes = $("finMes").value || finHoy().slice(0, 7);
+  cargarFinanzas();
+});
+
+// Carga al entrar a la pestaña
+document.querySelector('.nav-btn[data-view="finanzas"]').addEventListener("click", () => cargarFinanzas());
+
+// Al cerrar sesión: borrar de la pantalla todo lo de plata y volver al Dashboard
+window.finReset = function () {
+  finClientes = [];
+  finCargado = false;
+  finMes = null;
+  $("navFinanzas").style.display = "none";
+  $("view-finanzas").querySelectorAll("tbody").forEach((tb) => { tb.innerHTML = ""; });
+  $("view-finanzas").querySelectorAll(".stat-value").forEach((s) => { s.textContent = "$0"; });
+  if ($("view-finanzas").classList.contains("active")) {
+    $("view-finanzas").classList.remove("active");
+    $("view-dashboard").classList.add("active");
+    document.querySelectorAll(".nav-btn[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === "dashboard"));
+  }
+};

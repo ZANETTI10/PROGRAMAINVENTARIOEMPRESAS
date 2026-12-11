@@ -67,6 +67,12 @@ async function entrarApp(session) {
   $("personalNombre").value = perfil.nombre || "";
 
   $("navEquipo").style.display = perfil.rol === "admin" ? "flex" : "none";
+  // Finanzas: solo el usuario dueño (tabla fin_acceso). La base lo exige igual con RLS.
+  $("navFinanzas").style.display = "none";
+  sb.rpc("fin_es_dueno").then(({ data }) => {
+    window.finEsDueno = data === true;
+    $("navFinanzas").style.display = window.finEsDueno ? "flex" : "none";
+  });
   $("btnSincronizarHoraTodos").style.display = perfil.rol === "admin" ? "inline-block" : "none";
 
   await cargarEmpresas();
@@ -116,6 +122,8 @@ $("logoutBtn").addEventListener("click", async () => {
   await sb.auth.signOut();
   sesion = null;
   perfil = null;
+  window.finEsDueno = false;
+  if (window.finReset) window.finReset();
   mostrarLogin();
 });
 
