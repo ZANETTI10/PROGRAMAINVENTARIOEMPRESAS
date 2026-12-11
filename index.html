@@ -298,6 +298,12 @@ button:active { transform: translateY(1px); }
 .rep-repuesto .rep-quitar { margin-bottom:6px; }
 @media (max-width: 720px) { .rep-repuesto { grid-template-columns: 1fr 90px; } .rep-repuesto .rep-rp-sum, .rep-repuesto .rep-rp-prov { grid-column: 1 / -1; } .rep-repuesto .rep-quitar { grid-column: 1 / -1; justify-self: end; margin:0; } }
 .fin-pago-form { margin-top:16px; padding:16px; border:1px solid var(--accent); border-radius:12px; background:rgba(56,189,248,0.05); }
+.dash-stale summary { cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:12px; font-weight:600; }
+.dash-stale summary::-webkit-details-marker { display:none; }
+.dash-stale-ver { color:var(--accent); font-size:0.85rem; font-weight:500; white-space:nowrap; }
+.dash-stale[open] .dash-stale-ver { visibility:hidden; }
+.dash-stale-item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.dash-stale-acc { display:flex; gap:6px; align-items:center; }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -909,11 +915,11 @@ body.ficha-abierta { overflow: hidden; }
       <p class="empty-state" id="dashMensaje" style="padding:14px 0; text-align:left;">Da clic en "Actualizar estado" para consultar todos los routers.</p>
       <div class="dash-grid" id="dashGrid"></div>
 
-      <div class="card" id="dashEquiposStaleWrap" style="display:none; margin-top:18px;">
-        <h3 style="margin:0 0 4px;">Equipos sin reportarse hace más de 5 días</h3>
-        <p class="sub" style="margin:0 0 12px;">Puede ser que se haya formateado, se haya dado de baja o ya no esté en la empresa. Dale clic para revisarlo y, si ya no aplica, márcalo como "Dado de baja" para que deje de salir aquí.</p>
+      <details class="card dash-stale" id="dashEquiposStaleWrap" style="display:none; margin-top:18px;">
+        <summary><span id="dashEquiposStaleTitulo">Equipos sin reportarse</span><span class="dash-stale-ver">Ver ▾</span></summary>
+        <p class="sub" style="margin:12px 0;">Puede que se haya formateado, cambiado o ya no esté en la empresa. Ábrelo para revisarlo o, si ya no está, dalo de baja para que deje de salir aquí.</p>
         <div id="dashEquiposStaleLista"></div>
-      </div>
+      </details>
     </section>
 
     <!-- ---------- Vista: Empresas ---------- -->
@@ -1901,9 +1907,9 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612111820"></script>
-<script src="app.js?v=202612111820"></script>
-<script src="seguridad.js?v=202612111820"></script>
-<script src="finanzas.js?v=202612111820"></script>
+<script src="config.js?v=202612111825"></script>
+<script src="app.js?v=202612111825"></script>
+<script src="seguridad.js?v=202612111825"></script>
+<script src="finanzas.js?v=202612111825"></script>
 </body>
 </html>

@@ -401,20 +401,37 @@ async function cargarEquiposStale() {
   if (error || filas.length === 0) { wrap.style.display = "none"; lista.innerHTML = ""; return; }
 
   wrap.style.display = "block";
+  $("dashEquiposStaleTitulo").innerHTML = `⚠️ ${filas.length} equipo${filas.length === 1 ? "" : "s"} sin reportarse hace más de 5 días`;
   lista.innerHTML = filas.map((r) => `
-    <div class="dash-stale-item" data-equipo-id="${r.id}" style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); cursor:pointer;">
+    <div class="dash-stale-item">
       <div>
         <strong>${escapeHtml(r.nombre_red || r.serial || "Equipo")}</strong>
         <span class="sub"> — ${escapeHtml(r.empresas?.nombre || "")}</span>
+        <br><span class="pill pill-bad" style="margin-top:4px;">Sin reportar ${escapeHtml(formatearHaceTiempo(r.actualizado_en))}</span>
       </div>
-      <span class="pill pill-bad">Sin reportar ${formatearHaceTiempo(r.actualizado_en)}</span>
+      <div class="dash-stale-acc">
+        <button class="icon-btn" type="button" data-stale-ver="${escapeAttr(r.id)}">Ver equipo</button>
+        <button class="icon-btn danger" type="button" data-stale-baja="${escapeAttr(r.id)}" data-stale-nombre="${escapeAttr(r.nombre_red || r.serial || "este equipo")}">Dar de baja</button>
+      </div>
     </div>`).join("");
 
-  lista.querySelectorAll("[data-equipo-id]").forEach((el) => {
-    el.addEventListener("click", async () => {
-      const { data: equipoFresco, error: errFresco } = await sb.from("equipos").select("*").eq("id", el.dataset.equipoId).maybeSingle();
+  lista.querySelectorAll("[data-stale-ver]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const { data: equipoFresco, error: errFresco } = await sb.from("equipos").select("*").eq("id", b.dataset.staleVer).maybeSingle();
       if (errFresco || !equipoFresco) { toast("No se pudo abrir el equipo: " + (errFresco?.message || "no encontrado"), true); return; }
       abrirDetalleEquipo(equipoFresco);
+    });
+  });
+  lista.querySelectorAll("[data-stale-baja]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      if (!confirm(`¿Dar de baja "${b.dataset.staleNombre}"?\n\nDeja de salir aquí y en el resumen de Inventario. Se puede reactivar después.`)) return;
+      b.disabled = true;
+      const { error: errBaja } = await sb.from("equipos").update({
+        inactivo: true, inactivo_motivo: "Dado de baja desde el Dashboard (sin reportarse)", inactivo_en: new Date().toISOString(),
+      }).eq("id", b.dataset.staleBaja);
+      if (errBaja) { b.disabled = false; toast("No se pudo dar de baja: " + errBaja.message, true); return; }
+      toast("Equipo dado de baja.");
+      cargarEquiposStale();
     });
   });
 }
