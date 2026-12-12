@@ -10,17 +10,24 @@
 // que quien está llamando ya tenga rol 'admin'.
 // ============================================================
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const ORIGENES = ["https://admin.sagtech.com.co", "https://zanetti10.github.io"];
+let corsHeaders: Record<string, string> = {};
+function ponerCors(req: Request) {
+  const o = req.headers.get("Origin") || "";
+  corsHeaders = {
+    "Access-Control-Allow-Origin": ORIGENES.includes(o) ? o : ORIGENES[0],
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Vary": "Origin",
+  };
+}
 
 Deno.serve(async (req) => {
+  ponerCors(req);
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -86,10 +93,10 @@ Deno.serve(async (req) => {
       }
 
       if (password) {
-        if (password.length < 6) {
-          return json({ error: "La contraseña debe tener al menos 6 caracteres." }, 400);
+        if (password.length < 8 || password.length > 72) {
+          return json({ error: "La contraseña debe tener entre 8 y 72 caracteres." }, 400);
         }
-        const { error: pwError } = await admin.auth.admin.updateUser(userId, { password });
+        const { error: pwError } = await admin.auth.admin.updateUserById(userId, { password });
         if (pwError) {
           return json({ error: pwError.message }, 400);
         }
@@ -112,7 +119,8 @@ Deno.serve(async (req) => {
 
     return json({ error: "Acción no reconocida." }, 400);
   } catch (e) {
-    return json({ error: String(e?.message || e) }, 500);
+    console.error("gestionar-usuario:", e);
+    return json({ error: "No se pudo completar. Intenta de nuevo." }, 500);
   }
 });
 
