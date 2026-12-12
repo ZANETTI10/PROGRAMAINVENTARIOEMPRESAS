@@ -74,6 +74,7 @@ async function entrarApp(session) {
     window.finEsDueno = data === true;
     $("navFinanzas").style.display = window.finEsDueno ? "flex" : "none";
     $("navMisPend").style.display = window.finEsDueno ? "flex" : "none";
+    if (typeof cargarInicio === "function") cargarInicio();
   });
   $("btnSincronizarHoraTodos").style.display = perfil.rol === "admin" ? "inline-block" : "none";
 
