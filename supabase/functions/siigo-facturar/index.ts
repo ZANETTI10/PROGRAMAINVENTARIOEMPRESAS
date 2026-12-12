@@ -22,6 +22,8 @@
 //   { accion: "guardar_config", documento_id, vendedor_id, pago_id, ... }
 //   { accion: "emitir", borrador_id }       -> emite UNA factura aprobada
 //   { accion: "verificar", factura_id }     -> consulta DIAN y correo en Siigo
+//   { accion: "buscar_cliente", nit }       -> ¿ya está en la app o en Siigo? (trae sus datos)
+//   { accion: "crear_cliente", ... }        -> lo crea en Siigo si no existe y lo guarda en la app
 // ============================================================
 
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
@@ -89,6 +91,39 @@ async function siigo(metodo: string, ruta: string, cuerpo?: unknown): Promise<an
 
 function json(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors(req), "Content-Type": "application/json" } });
+}
+
+// ---------- Clientes ----------
+// Dígito de verificación DIAN del NIT.
+function dvNit(nit: string): string {
+  const pesos = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+  const d = nit.split("").reverse();
+  let suma = 0;
+  for (let i = 0; i < d.length; i++) suma += Number(d[i]) * pesos[i];
+  const r = suma % 11;
+  return String(r > 1 ? 11 - r : r);
+}
+const soloTexto = (v: unknown, max: number) => String(v ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+const soloDigitos = (v: unknown, max: number) => String(v ?? "").replace(/\D/g, "").slice(0, max);
+// deno-lint-ignore no-explicit-any
+function resumenClienteSiigo(c: any) {
+  const nombre = Array.isArray(c?.name) ? c.name.filter(Boolean).join(" ") : String(c?.name || "");
+  const contacto = (c?.contacts || [])[0] || {};
+  return {
+    siigo_customer_id: c?.id || null,
+    nombre,
+    tipo_persona: String(c?.person_type || "").toLowerCase() === "person" ? "persona" : "empresa",
+    correo: contacto.email || "",
+    telefono: ((c?.phones || [])[0] || {}).number || "",
+    direccion: c?.address?.address || "",
+    ciudad_codigo: c?.address?.city?.city_code || "",
+    contacto: [contacto.first_name, contacto.last_name].filter(Boolean).join(" "),
+  };
+}
+async function buscarEnSiigo(nit: string) {
+  const r = await siigo("GET", `/v1/customers?identification=${encodeURIComponent(nit)}`);
+  const c = (r?.results || [])[0];
+  return c ? resumenClienteSiigo(c) : null;
 }
 
 Deno.serve(async (req) => {
@@ -249,6 +284,86 @@ Deno.serve(async (req) => {
         }
         return json(req, { error: msg }, 400);
       }
+    }
+
+    // ---------- buscar cliente por NIT / cédula ----------
+    if (accion === "buscar_cliente") {
+      const nit = soloDigitos(body.nit, 15);
+      if (nit.length < 5) return json(req, { error: "Escribe el NIT o la cédula (solo números, sin dígito de verificación)." }, 400);
+      const { data: local } = await admin.from("fin_clientes").select("id, nombre_siigo, activo").eq("nit", nit).maybeSingle();
+      if (local) return json(req, { ya_existe: true, cliente_id: local.id, nombre: local.nombre_siigo, activo: local.activo });
+      const enSiigo = await buscarEnSiigo(nit);
+      return json(req, { ya_existe: false, en_siigo: !!enSiigo, siigo: enSiigo, dv: dvNit(nit) });
+    }
+
+    // ---------- crear cliente (en Siigo si no está, y en la app) ----------
+    if (accion === "crear_cliente") {
+      const tipo = body.tipo_persona === "persona" ? "persona" : "empresa";
+      const nit = soloDigitos(body.nit, 15);
+      const correo = soloTexto(body.correo, 120).toLowerCase();
+      const telefono = soloDigitos(body.telefono, 10);
+      const direccion = soloTexto(body.direccion, 200);
+      const ciudad = soloDigitos(body.ciudad_codigo, 5);
+      const contacto = soloTexto(body.contacto, 80);
+      const nombres = soloTexto(body.nombres, 100);
+      const apellidos = soloTexto(body.apellidos, 100);
+      const razon = soloTexto(body.razon_social, 100);
+      const fijo = body.contrato_fijo === true;
+      const valor = Math.round(Number(body.valor_mensual || 0));
+      const descripcion = soloTexto(body.descripcion_base || "SOPORTE SISTEMAS", 80).toUpperCase() || "SOPORTE SISTEMAS";
+
+      if (nit.length < 5) return json(req, { error: "El NIT o la cédula no es válido." }, 400);
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(correo)) return json(req, { error: "El correo de facturación no es válido." }, 400);
+      if (!/^[0-9]{5}$/.test(ciudad)) return json(req, { error: "Elige la ciudad." }, 400);
+      if (!Number.isFinite(valor) || valor < 0 || valor > 100000000) return json(req, { error: "El valor mensual no es válido." }, 400);
+      if (tipo === "empresa" && razon.length < 3) return json(req, { error: "Escribe la razón social." }, 400);
+      if (tipo === "persona" && (nombres.length < 2 || apellidos.length < 2)) return json(req, { error: "Escribe nombres y apellidos." }, 400);
+      if (direccion.length < 5) return json(req, { error: "Escribe la dirección (Siigo la pide)." }, 400);
+
+      const { data: local } = await admin.from("fin_clientes").select("id").eq("nit", nit).maybeSingle();
+      if (local) return json(req, { error: "Ese cliente ya está en la app.", cliente_id: local.id }, 409);
+
+      // ¿Ya existe en Siigo? Entonces no se crea otra vez: se usa ese.
+      let enSiigo = await buscarEnSiigo(nit);
+      let creadoEnSiigo = false;
+      if (!enSiigo) {
+        const [nomContacto, ...apContacto] = (contacto || (tipo === "persona" ? `${nombres} ${apellidos}` : "Facturación")).split(" ");
+        const cuerpo = (personType: string) => ({
+          type: "Customer",
+          person_type: personType,
+          id_type: tipo === "empresa" ? "31" : "13",
+          identification: nit,
+          ...(tipo === "empresa" ? { check_digit: dvNit(nit) } : {}),
+          name: tipo === "empresa" ? [razon] : [nombres, apellidos],
+          branch_office: 0,
+          active: true,
+          vat_responsible: false,
+          fiscal_responsibilities: [{ code: "R-99-PN" }],
+          address: { address: direccion, city: { country_code: "CO", state_code: ciudad.slice(0, 2), city_code: ciudad } },
+          ...(telefono ? { phones: [{ indicative: "57", number: telefono }] } : {}),
+          contacts: [{ first_name: nomContacto.slice(0, 50), last_name: apContacto.join(" ").slice(0, 50), email: correo, ...(telefono ? { phone: { indicative: "57", number: telefono } } : {}) }],
+          comments: "Creado desde Helpdesk TI",
+        });
+        let creado;
+        try { creado = await siigo("POST", "/v1/customers", cuerpo(tipo === "empresa" ? "Company" : "Person")); }
+        catch (e) {
+          if (!/person_type/i.test((e as Error).message)) throw e;
+          creado = await siigo("POST", "/v1/customers", cuerpo(tipo === "empresa" ? "company" : "person"));
+        }
+        enSiigo = resumenClienteSiigo(creado);
+        creadoEnSiigo = true;
+      }
+
+      const nombreFinal = (enSiigo?.nombre || (tipo === "empresa" ? razon : `${nombres} ${apellidos}`)).toUpperCase();
+      const { data: nuevo, error: ei } = await admin.from("fin_clientes").insert({
+        nombre_siigo: nombreFinal, nit, correo_facturacion: correo, contacto_facturacion: contacto || null,
+        contrato_fijo: fijo, valor_mensual: fijo ? valor : 0, descripcion_base: descripcion, activo: true,
+        tipo_persona: tipo, telefono: telefono || null, direccion, ciudad_codigo: ciudad,
+        siigo_customer_id: enSiigo?.siigo_customer_id || null,
+      }).select("id, nombre_siigo").single();
+      if (ei) throw new Error("Se " + (creadoEnSiigo ? "creó en Siigo" : "encontró en Siigo") + " pero no se pudo guardar en la app: " + ei.message);
+      await auditar("crear_cliente", nuevo.id, { nit, nombre: nombreFinal, creado_en_siigo: creadoEnSiigo });
+      return json(req, { ok: true, cliente_id: nuevo.id, nombre: nuevo.nombre_siigo, creado_en_siigo: creadoEnSiigo });
     }
 
     // ---------- verificar DIAN y correo ----------

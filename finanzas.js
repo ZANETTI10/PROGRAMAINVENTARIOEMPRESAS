@@ -848,3 +848,135 @@ window.finReset = function () {
     document.querySelectorAll(".nav-btn[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === "dashboard"));
   }
 };
+
+// ============================================================
+// CLIENTE NUEVO — con el NIT basta para arrancar: si ya existe en
+// Siigo se traen sus datos; si no, se crea allá. Todo lo hace la
+// función siigo-facturar (solo el dueño); aquí solo se llena el form.
+// ============================================================
+const CN_CIUDADES = [
+  ["05615", "Rionegro"], ["05001", "Medellín"], ["05266", "Envigado"], ["05631", "Sabaneta"], ["05360", "Itagüí"],
+  ["05088", "Bello"], ["05318", "Guarne"], ["05440", "Marinilla"], ["05376", "La Ceja"], ["05148", "El Carmen de Viboral"],
+  ["05607", "El Retiro"], ["05321", "Guatapé"], ["05541", "El Peñol"], ["05380", "La Estrella"], ["05129", "Caldas"],
+  ["05674", "San Vicente"], ["05697", "El Santuario"], ["11001", "Bogotá"], ["76001", "Cali"], ["08001", "Barranquilla"],
+  ["13001", "Cartagena"], ["66001", "Pereira"], ["17001", "Manizales"], ["68001", "Bucaramanga"],
+];
+let cnTipo = "empresa";
+let cnDespues = null; // qué hacer al crear (p. ej. elegirlo en la factura)
+
+function cnTipoPoner(tipo) {
+  cnTipo = tipo;
+  document.querySelectorAll("[data-cn-tipo]").forEach((b) => {
+    const on = b.dataset.cnTipo === tipo;
+    b.classList.toggle("activo", on); b.setAttribute("aria-checked", on ? "true" : "false");
+  });
+  $("cnBoxEmpresa").style.display = tipo === "empresa" ? "block" : "none";
+  $("cnBoxPersona").style.display = tipo === "persona" ? "grid" : "none";
+}
+
+function cnAbrir(despues) {
+  cnDespues = despues || null;
+  ["cnNit", "cnRazon", "cnNombres", "cnApellidos", "cnCorreo", "cnTelefono", "cnDireccion", "cnContacto", "cnValor"].forEach((id) => { $(id).value = ""; });
+  $("cnCiudad").innerHTML = CN_CIUDADES.map(([c, n]) => `<option value="${c}">${n}</option>`).join("");
+  $("cnCiudad").value = "05615";
+  $("cnFijo").checked = false; $("cnFijoBox").style.display = "none";
+  $("cnDatos").style.display = "none"; $("cnEstado").innerHTML = ""; $("cnError").textContent = "";
+  $("cnGuardar").disabled = true; $("cnGuardar").textContent = "Crear cliente";
+  cnTipoPoner("empresa");
+  $("cnDialog").showModal();
+  $("cnNit").focus();
+}
+
+async function cnBuscar() {
+  const nit = $("cnNit").value.replace(/\D/g, "");
+  $("cnNit").value = nit;
+  $("cnError").textContent = "";
+  if (nit.length < 5) { $("cnError").textContent = "Escribe el NIT o la cédula (solo números)."; return; }
+  $("cnBuscar").disabled = true;
+  $("cnEstado").innerHTML = `<span class="sub">Buscando en la app y en Siigo…</span>`;
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "buscar_cliente", nit } });
+  $("cnBuscar").disabled = false;
+  if (error || data?.error) { $("cnEstado").innerHTML = ""; $("cnError").textContent = "No se pudo buscar: " + (data?.error || error.message); return; }
+
+  if (data.ya_existe) {
+    $("cnDatos").style.display = "none"; $("cnGuardar").disabled = true;
+    $("cnEstado").innerHTML = `<div class="cn-aviso cn-ok">✓ <strong>${finEsc(data.nombre)}</strong> ya está en la app.${cnDespues ? ` <button type="button" class="btn-secondary" id="cnUsarExistente" data-id="${finEsc(data.cliente_id)}">Usar este</button>` : ""}</div>`;
+    return;
+  }
+  // Nueve dígitos suele ser NIT de empresa; diez, cédula.
+  cnTipoPoner(data.siigo?.tipo_persona || (nit.length === 9 && /^[89]/.test(nit) ? "empresa" : "persona"));
+  $("cnDatos").style.display = "block";
+  $("cnGuardar").disabled = false;
+  if (data.en_siigo && data.siigo) {
+    const s = data.siigo;
+    if (cnTipo === "empresa") $("cnRazon").value = s.nombre;
+    else { const p = s.nombre.split(" "); $("cnNombres").value = p.slice(0, Math.ceil(p.length / 2)).join(" "); $("cnApellidos").value = p.slice(Math.ceil(p.length / 2)).join(" "); }
+    $("cnCorreo").value = s.correo || ""; $("cnTelefono").value = s.telefono || ""; $("cnDireccion").value = s.direccion || ""; $("cnContacto").value = s.contacto || "";
+    if (s.ciudad_codigo && CN_CIUDADES.some(([c]) => c === s.ciudad_codigo)) $("cnCiudad").value = s.ciudad_codigo;
+    $("cnEstado").innerHTML = `<div class="cn-aviso cn-ok">✓ Ya existe en Siigo como <strong>${finEsc(s.nombre)}</strong>. Revisa el correo de facturación y listo.</div>`;
+    $("cnGuardar").textContent = "Agregar a la app";
+    $("cnCorreo").focus();
+  } else {
+    $("cnEstado").innerHTML = `<div class="cn-aviso">No está en Siigo: lo creo allá con estos datos.${cnTipo === "empresa" ? ` <span class="sub">NIT ${finEsc(nit)}-${finEsc(data.dv)}</span>` : ""}</div>`;
+    $("cnGuardar").textContent = "Crear en Siigo y en la app";
+    (cnTipo === "empresa" ? $("cnRazon") : $("cnNombres")).focus();
+  }
+}
+
+async function cnGuardar() {
+  const correo = $("cnCorreo").value.trim();
+  const err = (t) => { $("cnError").textContent = t; };
+  if (cnTipo === "empresa" && $("cnRazon").value.trim().length < 3) return err("Escribe la razón social.");
+  if (cnTipo === "persona" && ($("cnNombres").value.trim().length < 2 || $("cnApellidos").value.trim().length < 2)) return err("Escribe nombres y apellidos.");
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(correo)) return err("El correo de facturación no se ve bien.");
+  if ($("cnDireccion").value.trim().length < 5) return err("Escribe la dirección: Siigo la pide.");
+  const fijo = $("cnFijo").checked;
+  const valor = Math.round(Number($("cnValor").value || 0));
+  if (fijo && !(valor > 0)) return err("Escribe el valor mensual del contrato.");
+  err("");
+  const b = $("cnGuardar"); const txt = b.textContent;
+  b.disabled = true; b.textContent = "Creando…";
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: {
+    accion: "crear_cliente", tipo_persona: cnTipo, nit: $("cnNit").value,
+    razon_social: $("cnRazon").value, nombres: $("cnNombres").value, apellidos: $("cnApellidos").value,
+    correo, telefono: $("cnTelefono").value, direccion: $("cnDireccion").value, ciudad_codigo: $("cnCiudad").value,
+    contacto: $("cnContacto").value, contrato_fijo: fijo, valor_mensual: fijo ? valor : 0,
+  } });
+  b.textContent = txt;
+  if (error || data?.error) { b.disabled = false; return err("No se pudo crear: " + (data?.error || error.message)); }
+  $("cnDialog").close();
+  toast(data.creado_en_siigo ? `Cliente creado en Siigo y en la app: ${data.nombre}` : `Cliente agregado: ${data.nombre}`);
+  await cnDespuesDeCrear(data.cliente_id);
+}
+
+async function cnDespuesDeCrear(clienteId) {
+  // Que todas las listas lo vean
+  ffClientes = []; finClientes = [];
+  if (typeof cargarFinanzas === "function") cargarFinanzas();
+  if (cnDespues === "factura") {
+    await ffCargarClientes();
+    $("ffCliente").innerHTML = `<option value="">Selecciona…</option>` + ffClientes.map((c) => `<option value="${finEsc(c.id)}">${finEsc(c.nombre_siigo)}</option>`).join("");
+    $("ffCliente").value = clienteId;
+    $("ffCliente").dispatchEvent(new Event("change"));
+    const primera = $("ffLineas").querySelector(".ff-desc");
+    if (primera) primera.focus();
+  }
+}
+
+$("ffClienteNuevo").addEventListener("click", () => cnAbrir("factura"));
+$("ffBtnCliente").addEventListener("click", async () => {
+  // Desde el botón grande: crear y dejar la factura lista para llenar
+  await ffAbrirNueva();
+  cnAbrir("factura");
+});
+$("cnBuscar").addEventListener("click", cnBuscar);
+$("cnNit").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); cnBuscar(); } });
+$("cnGuardar").addEventListener("click", cnGuardar);
+$("cnCancelar").addEventListener("click", () => $("cnDialog").close());
+$("cnFijo").addEventListener("change", () => { $("cnFijoBox").style.display = $("cnFijo").checked ? "block" : "none"; });
+$("cnDialog").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-cn-tipo]");
+  if (t) { cnTipoPoner(t.dataset.cnTipo); return; }
+  const usar = e.target.closest("#cnUsarExistente");
+  if (usar) { $("cnDialog").close(); cnDespuesDeCrear(usar.dataset.id); }
+});
