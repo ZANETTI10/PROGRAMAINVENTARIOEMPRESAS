@@ -362,6 +362,26 @@ button:active { transform: translateY(1px); }
 .fin-siigo-estado { margin-top:12px; padding:10px 14px; border-radius:10px; border:1px solid var(--border); font-size:0.9rem; }
 .fin-siigo-estado.ok { border-color:rgba(52,211,153,0.4); background:rgba(52,211,153,0.06); }
 .fin-siigo-estado.no { border-color:rgba(251,191,36,0.4); background:rgba(251,191,36,0.06); }
+.ff-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.ff-botones { display:flex; gap:10px; flex-wrap:wrap; }
+.ff-grande { width:auto !important; margin-top:0 !important; padding:12px 20px; font-size:1rem; }
+.ff-panel { margin-top:16px; padding:18px; border:1px solid var(--border); border-radius:14px; background:rgba(255,255,255,0.015); }
+.ff-paso { margin-bottom:16px; }
+.ff-paso > label { font-size:0.92rem; color:var(--text); font-weight:600; }
+.ff-linea { display:grid; grid-template-columns: 1fr 170px auto; gap:8px; margin-top:8px; }
+.ff-linea input { margin:0; }
+.ff-extra { display:inline-flex; align-items:center; gap:6px; margin:4px 6px 0 0; padding:6px 10px; border:1px dashed var(--border); border-radius:8px; cursor:pointer; font-size:0.86rem; text-transform:none; letter-spacing:0; color:var(--text); }
+.ff-preview { border:1px solid rgba(56,189,248,0.35); border-radius:12px; padding:14px 16px; background:rgba(56,189,248,0.04); }
+.ff-preview table { width:100%; }
+.ff-preview td { padding:4px 0; }
+.ff-total { font-size:1.35rem; font-weight:700; }
+.ff-acciones { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+.ff-ok { margin-top:14px; padding:14px 16px; border-radius:12px; border:1px solid rgba(52,211,153,0.45); background:rgba(52,211,153,0.07); }
+.ff-mes-fila { display:grid; grid-template-columns: 26px 1fr 170px; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--border); }
+.ff-mes-fila input[type=checkbox] { width:20px; height:20px; margin:0; }
+.ff-mes-fila input.fb-valor { margin:0; text-align:right; }
+.ff-mes-fila .sub { display:block; }
+@media (max-width: 640px) { .ff-linea { grid-template-columns: 1fr 120px auto; } .ff-mes-fila { grid-template-columns: 26px 1fr 120px; } }
 .rep-lista-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .rep-lista-head input { max-width:320px; flex:1; min-width:200px; }
 .rep-dia { font-size:0.75rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); margin:18px 0 8px; }
@@ -1394,11 +1414,13 @@ body.ficha-abierta { overflow: hidden; }
         <button class="btn-secondary" id="finBtnContador" type="button">Excel para el contador</button>
       </div>
 
-      <div class="card fin-borradores">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div><h3 style="margin:0;">Facturas del mes</h3>
-          <p class="sub" style="margin:4px 0 0;">Borradores con el contrato de cada cliente y sus extras pendientes. Revisa, ajusta y aprueba: las aprobadas quedan listas para emitir en Siigo el 10.</p></div>
-          <button class="btn-primary" style="width:auto; margin-top:0;" id="finBtnPrepararBorradores" type="button">Preparar borradores del mes</button>
+      <div class="card fin-facturar">
+        <div class="ff-head">
+          <h3 style="margin:0;">Facturar</h3>
+          <div class="ff-botones">
+            <button class="btn-primary ff-grande" id="ffBtnNueva" type="button">🧾 Nueva factura</button>
+            <button class="btn-secondary ff-grande" id="ffBtnMes" type="button">📅 Facturar el mes</button>
+          </div>
         </div>
         <div id="finSiigoEstado" class="fin-siigo-estado"></div>
         <div id="finSiigoConfig" class="fin-pago-form" style="display:none;">
@@ -1410,11 +1432,31 @@ body.ficha-abierta { overflow: hidden; }
           </div>
           <button class="btn-primary" style="width:auto; margin-top:12px;" id="finSiigoGuardar" type="button">Guardar configuración</button>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
-          <div id="finBorradoresResumen" class="sub"></div>
-          <button class="btn-primary" style="width:auto; margin-top:0; display:none;" id="finBtnEmitirAprobadas" type="button">Emitir aprobadas en Siigo</button>
+
+        <!-- Nueva factura -->
+        <div id="ffNueva" class="ff-panel" style="display:none;">
+          <div class="ff-paso"><label for="ffCliente">1. ¿A quién le facturas?</label><select id="ffCliente"></select>
+            <div id="ffClienteInfo" class="sub" style="margin-top:6px;"></div></div>
+          <div class="ff-paso"><label>2. ¿Qué le cobras?</label>
+            <div id="ffLineas"></div>
+            <button class="btn-secondary" type="button" id="ffAgregarLinea" style="width:auto; margin-top:6px;">+ Otro concepto</button>
+            <div id="ffExtras" style="margin-top:10px;"></div></div>
+          <div class="ff-paso ff-preview" id="ffPreview"></div>
+          <div class="ff-acciones">
+            <button class="btn-primary ff-grande" id="ffEmitir" type="button" disabled>Emitir factura</button>
+            <button class="btn-secondary" id="ffCancelar" type="button" style="width:auto;">Cancelar</button>
+          </div>
+          <div id="ffResultado"></div>
         </div>
-        <div id="finBorradores" style="margin-top:8px;"></div>
+
+        <!-- Facturar el mes -->
+        <div id="ffMes" class="ff-panel" style="display:none;">
+          <p class="sub" style="margin:0 0 10px;">Ya está todo armado: contrato de cada cliente + sus extras pendientes. Desmarca a quien no le vas a facturar, ajusta el valor si cambia (ej. Hotel) y emite.</p>
+          <div id="ffMesLista"></div>
+          <div class="ff-acciones">
+            <button class="btn-primary ff-grande" id="ffEmitirMes" type="button" disabled>Emitir seleccionadas</button>
+          </div>
+        </div>
       </div>
 
       <div class="card" id="finFormGasto" style="display:none;">
@@ -2027,10 +2069,10 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612111842"></script>
-<script src="app.js?v=202612111842"></script>
-<script src="seguridad.js?v=202612111842"></script>
-<script src="finanzas.js?v=202612111842"></script>
-<script src="mispendientes.js?v=202612111842"></script>
+<script src="config.js?v=202612112225"></script>
+<script src="app.js?v=202612112225"></script>
+<script src="seguridad.js?v=202612112225"></script>
+<script src="finanzas.js?v=202612112225"></script>
+<script src="mispendientes.js?v=202612112225"></script>
 </body>
 </html>

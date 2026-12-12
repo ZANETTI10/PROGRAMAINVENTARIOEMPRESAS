@@ -452,125 +452,246 @@ async function finEmitirBorrador(id, boton) {
   return true;
 }
 
-$("finBtnEmitirAprobadas").addEventListener("click", async () => {
-  const aprobadas = (window.finBorradoresCache || []).filter((b) => b.estado === "aprobado");
-  if (!aprobadas.length) return;
-  const total = aprobadas.reduce((t, b) => t + Number(b.total), 0);
-  const lista = aprobadas.map((b) => `• ${b.cliente}: ${finPeso(b.total)} → ${b.correo_facturacion}`).join("\n");
-  if (!window.confirm(`¿Emitir ${aprobadas.length} factura(s) electrónica(s) en Siigo por ${finPeso(total)}?\n\n${lista}\n\nSe envían a la DIAN y al correo de cada cliente. No se puede deshacer (solo con nota crédito).`)) return;
-  const b = $("finBtnEmitirAprobadas"); b.disabled = true;
-  let ok = 0;
-  for (const x of aprobadas) { if (await finEmitirBorrador(x.id)) ok++; }
-  b.disabled = false;
-  toast(`Listo: ${ok} de ${aprobadas.length} emitida(s).`, ok !== aprobadas.length);
+// ============================================================
+// FACTURAR — dos caminos simples:
+//   🧾 Nueva factura: cliente → conceptos → vista previa → Emitir.
+//   📅 Facturar el mes: lista armada sola, casillas → Emitir seleccionadas.
+// Por dentro usa fin_borradores (tipo 'suelta' o 'mensual') y la
+// función siigo-facturar, que valida, emite, envía y registra.
+// ============================================================
+let ffClientes = [];
+let ffExtrasCliente = [];
+const FF_MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+
+function ffMostrar(cual) {
+  $("ffNueva").style.display = cual === "nueva" ? "block" : "none";
+  $("ffMes").style.display = cual === "mes" ? "block" : "none";
+}
+
+async function ffCargarClientes() {
+  if (ffClientes.length) return;
+  const { data } = await sb.from("fin_clientes").select("id, nombre_siigo, nit, correo_facturacion, valor_mensual, descripcion_base").eq("activo", true).order("nombre_siigo");
+  ffClientes = data || [];
+}
+
+function ffLineaHtml(desc = "", valor = "", cargoId = "") {
+  return `<div class="ff-linea" data-cargo="${finEsc(cargoId)}">
+    <input class="ff-desc" maxlength="300" placeholder="Ej: SOPORTE SISTEMAS DICIEMBRE / Instalación de antivirus" value="${finEsc(desc)}" />
+    <input class="ff-valor" type="number" min="1" step="1000" inputmode="numeric" placeholder="$ valor" value="${finEsc(valor)}" />
+    <button class="icon-btn danger ff-quitar" type="button" title="Quitar">✕</button>
+  </div>`;
+}
+
+function ffLeerLineas() {
+  return [...$("ffLineas").querySelectorAll(".ff-linea")].map((f) => ({
+    descripcion: f.querySelector(".ff-desc").value.trim().toUpperCase(),
+    valor: Math.round(Number(f.querySelector(".ff-valor").value)),
+    cargo_id: f.dataset.cargo || null,
+  })).filter((l) => l.descripcion || l.valor);
+}
+
+function ffActualizarPreview() {
+  const cli = ffClientes.find((c) => c.id === $("ffCliente").value);
+  const lineas = ffLeerLineas();
+  const validas = lineas.filter((l) => l.descripcion && l.valor > 0);
+  const total = validas.reduce((t, l) => t + l.valor, 0);
+  const malas = lineas.length - validas.length;
+  $("ffPreview").innerHTML = !cli ? `<span class="sub">Elige el cliente para ver cómo queda la factura.</span>` : `
+    <div class="sub" style="margin-bottom:6px;">3. Así va a salir</div>
+    <strong>${finEsc(cli.nombre_siigo)}</strong> <span class="sub">· NIT ${finEsc(cli.nit)}</span>
+    <table style="margin-top:8px;"><tbody>${validas.map((l) => `<tr><td>${finEsc(l.descripcion)}</td><td style="text-align:right;">${finPeso(l.valor)}</td></tr>`).join("") || `<tr><td class="sub">Agrega al menos un concepto con valor.</td></tr>`}</tbody></table>
+    <div style="display:flex; justify-content:space-between; margin-top:8px;"><span>Total</span><span class="ff-total">${finPeso(total)}</span></div>
+    <div class="sub" style="margin-top:8px;">📧 Se envía a <strong>${finEsc(cli.correo_facturacion || "—")}</strong> · Pago: transferencia · Factura electrónica FV-2 con la observación de renta.</div>
+    ${malas ? `<div class="sub" style="color:var(--warn); margin-top:6px;">Hay ${malas} concepto(s) sin descripción o sin valor: no se incluyen.</div>` : ""}`;
+  const b = $("ffEmitir");
+  b.disabled = !cli || !validas.length || !finSiigoListo();
+  b.textContent = validas.length ? `Emitir factura por ${finPeso(total)}` : "Emitir factura";
+  b.title = finSiigoListo() ? "" : "Siigo no está conectado";
+}
+
+async function ffAbrirNueva() {
+  await ffCargarClientes();
+  $("ffCliente").innerHTML = `<option value="">Selecciona…</option>` + ffClientes.map((c) => `<option value="${finEsc(c.id)}">${finEsc(c.nombre_siigo)}</option>`).join("");
+  $("ffLineas").innerHTML = ffLineaHtml();
+  $("ffExtras").innerHTML = "";
+  $("ffClienteInfo").textContent = "";
+  $("ffResultado").innerHTML = "";
+  ffMostrar("nueva");
+  ffActualizarPreview();
+  $("ffCliente").focus();
+}
+
+$("ffBtnNueva").addEventListener("click", ffAbrirNueva);
+$("ffCancelar").addEventListener("click", () => ffMostrar(""));
+$("ffAgregarLinea").addEventListener("click", () => { $("ffLineas").insertAdjacentHTML("beforeend", ffLineaHtml()); ffActualizarPreview(); });
+$("ffLineas").addEventListener("input", ffActualizarPreview);
+$("ffLineas").addEventListener("click", (e) => {
+  if (!e.target.closest(".ff-quitar")) return;
+  e.target.closest(".ff-linea").remove();
+  if (!$("ffLineas").children.length) $("ffLineas").innerHTML = ffLineaHtml();
+  ffActualizarPreview();
+});
+
+$("ffCliente").addEventListener("change", async () => {
+  const cli = ffClientes.find((c) => c.id === $("ffCliente").value);
+  $("ffClienteInfo").textContent = cli ? `NIT ${cli.nit} · factura a ${cli.correo_facturacion || "(sin correo)"}${Number(cli.valor_mensual) ? ` · contrato ${finPeso(cli.valor_mensual)}/mes` : ""}` : "";
+  $("ffExtras").innerHTML = "";
+  ffExtrasCliente = [];
+  if (cli) {
+    const { data } = await sb.from("fin_cargos").select("id, descripcion, cantidad, valor_unitario").eq("cliente_id", cli.id).eq("estado", "pendiente");
+    const { data: usados } = await sb.from("fin_borrador_lineas").select("cargo_id").not("cargo_id", "is", null);
+    const ya = new Set((usados || []).map((u) => u.cargo_id));
+    ffExtrasCliente = (data || []).filter((x) => !ya.has(x.id));
+    const mes = FF_MESES[Number(finMes.slice(5, 7)) - 1];
+    const sugerencias = [];
+    if (Number(cli.valor_mensual)) sugerencias.push(`<label class="ff-extra" data-ff-sug="base">+ ${finEsc((cli.descripcion_base || "SOPORTE SISTEMAS") + " " + mes)} · ${finPeso(cli.valor_mensual)}</label>`);
+    ffExtrasCliente.forEach((x) => sugerencias.push(`<label class="ff-extra" data-ff-sug="${finEsc(x.id)}">+ ${finEsc(x.descripcion)} · ${finPeso(x.cantidad * x.valor_unitario)}</label>`));
+    if (sugerencias.length) $("ffExtras").innerHTML = `<div class="sub" style="margin-bottom:4px;">Toca para agregar:</div>` + sugerencias.join("");
+  }
+  ffActualizarPreview();
+});
+
+$("ffExtras").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-ff-sug]");
+  if (!s) return;
+  const cli = ffClientes.find((c) => c.id === $("ffCliente").value);
+  if (!cli) return;
+  const primera = $("ffLineas").querySelector(".ff-linea");
+  const vacia = primera && !primera.querySelector(".ff-desc").value && !primera.querySelector(".ff-valor").value;
+  if (vacia) primera.remove();
+  if (s.dataset.ffSug === "base") {
+    $("ffLineas").insertAdjacentHTML("beforeend", ffLineaHtml(`${cli.descripcion_base || "SOPORTE SISTEMAS"} ${FF_MESES[Number(finMes.slice(5, 7)) - 1]}`, Math.round(cli.valor_mensual)));
+  } else {
+    const x = ffExtrasCliente.find((y) => y.id === s.dataset.ffSug);
+    if (x) $("ffLineas").insertAdjacentHTML("beforeend", ffLineaHtml(x.descripcion, Math.round(x.cantidad * x.valor_unitario), x.id));
+  }
+  s.remove();
+  ffActualizarPreview();
+});
+
+$("ffEmitir").addEventListener("click", async () => {
+  const cli = ffClientes.find((c) => c.id === $("ffCliente").value);
+  const lineas = ffLeerLineas().filter((l) => l.descripcion && l.valor > 0);
+  if (!cli || !lineas.length) return;
+  const total = lineas.reduce((t, l) => t + l.valor, 0);
+  if (!window.confirm(`¿Emitir factura electrónica a ${cli.nombre_siigo} por ${finPeso(total)}?\n\nSe envía a la DIAN y a ${cli.correo_facturacion}. No se puede deshacer (solo con nota crédito).`)) return;
+  const b = $("ffEmitir"); b.disabled = true; b.textContent = "Emitiendo…";
+  const { data: bor, error: eb } = await sb.from("fin_borradores").insert({ cliente_id: cli.id, mes_servicio: `${finMes}-01`, tipo: "suelta", estado: "borrador" }).select("id").single();
+  if (eb) { toast("No se pudo preparar: " + eb.message, true); ffActualizarPreview(); return; }
+  const { error: el } = await sb.from("fin_borrador_lineas").insert(lineas.map((l) => ({ borrador_id: bor.id, descripcion: l.descripcion.slice(0, 300), cantidad: 1, valor_unitario: l.valor, cargo_id: l.cargo_id })));
+  if (el) { await sb.from("fin_borradores").update({ estado: "descartado" }).eq("id", bor.id); toast("No se pudo preparar: " + el.message, true); ffActualizarPreview(); return; }
+  await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", bor.id);
+  const r = await ffEmitir(bor.id);
+  if (r.ok) {
+    $("ffResultado").innerHTML = `<div class="ff-ok">✅ <strong>Factura ${finEsc(r.numero)} emitida</strong> por ${finPeso(r.total)}<br><span class="sub">DIAN: ${finEsc(r.dian || "en proceso")} · correo a ${finEsc(cli.correo_facturacion)}: ${finEsc(r.correo)}</span></div>`;
+    $("ffLineas").innerHTML = ffLineaHtml(); $("ffExtras").innerHTML = ""; $("ffCliente").value = ""; $("ffClienteInfo").textContent = "";
+    cargarFinanzas();
+  } else {
+    $("ffResultado").innerHTML = `<div class="fin-siigo-estado no" style="margin-top:14px;">⚠️ No se emitió: ${finEsc(r.error)}</div>`;
+    await sb.from("fin_borradores").update({ estado: "descartado" }).eq("id", bor.id).eq("estado", "aprobado");
+  }
+  ffActualizarPreview();
+});
+
+async function ffEmitir(borradorId) {
+  const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "emitir", borrador_id: borradorId } });
+  let msg = data?.error;
+  if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_e) { /* nada */ } msg = msg || error.message; }
+  return msg ? { ok: false, error: msg } : { ok: true, ...data };
+}
+
+// ---------- Facturar el mes ----------
+async function ffAbrirMes() {
+  ffMostrar("mes");
+  $("ffMesLista").innerHTML = `<p class="sub">Armando las facturas del mes…</p>`;
+  await sb.rpc("fin_preparar_borradores", { p_mes: `${finMes}-01` });
+  await ffPintarMes();
+}
+
+async function ffPintarMes() {
+  const mes = `${finMes}-01`;
+  const [{ data: res }, { data: lineas }] = await Promise.all([
+    sb.from("fin_borradores_resumen").select("*").eq("mes_servicio", mes).eq("tipo", "mensual").neq("estado", "descartado").order("cliente"),
+    sb.from("fin_borrador_lineas").select("id, borrador_id, descripcion, cantidad, valor_unitario, es_base, fin_borradores!inner(mes_servicio, tipo)").eq("fin_borradores.mes_servicio", mes).eq("fin_borradores.tipo", "mensual"),
+  ]);
+  const bors = res || [];
+  window.finBorradoresCache = bors;
+  const porB = new Map();
+  (lineas || []).forEach((l) => { if (!porB.has(l.borrador_id)) porB.set(l.borrador_id, []); porB.get(l.borrador_id).push(l); });
+  if (!bors.length) { $("ffMesLista").innerHTML = `<p class="sub">Este mes ya está facturado completo. 🎉</p>`; ffTotalMes(); return; }
+  $("ffMesLista").innerHTML = bors.map((b) => {
+    const ls = (porB.get(b.id) || []).sort((x, y) => y.es_base - x.es_base);
+    const base = ls.find((l) => l.es_base);
+    const extras = ls.filter((l) => !l.es_base);
+    const emitida = b.estado === "emitido";
+    return `<div class="ff-mes-fila" data-bor="${finEsc(b.id)}">
+      ${emitida ? "<span>✅</span>" : `<input type="checkbox" class="ff-mes-check" data-bor="${finEsc(b.id)}" ${b.estado === "error" || b.estado === "emitiendo" ? "disabled" : "checked"} />`}
+      <div><strong>${finEsc(b.cliente)}</strong>
+        <span class="sub">${emitida ? `Emitida ${finEsc(b.factura_numero || "")} · DIAN ${finEsc(b.dian_estado || "en proceso")} · correo ${finEsc(b.correo_estado || "—")}` : `📧 ${finEsc(b.correo_facturacion || "sin correo")}`}</span>
+        ${extras.map((x) => `<span class="sub">+ ${finEsc(x.descripcion)} (${finPeso(x.cantidad * x.valor_unitario)}) ${emitida ? "" : `<button class="icon-btn danger" type="button" data-ff-quitar-extra="${finEsc(x.id)}" title="No cobrarlo en esta factura">✕</button>`}</span>`).join("")}
+        ${b.error ? `<span class="sub" style="color:var(--danger);">⚠️ ${finEsc(b.error)}</span>` : ""}
+      </div>
+      <div style="text-align:right;">${emitida || !base ? `<strong>${finPeso(b.total)}</strong>` : `<input class="fb-valor" type="number" min="1" step="1000" inputmode="numeric" value="${finEsc(Math.round(base.valor_unitario))}" data-ff-base="${finEsc(base.id)}" title="Valor del soporte del mes" />${extras.length ? `<span class="sub">total ${finPeso(b.total)}</span>` : ""}`}</div>
+    </div>`;
+  }).join("");
+  ffTotalMes();
+}
+
+function ffTotalMes() {
+  const sel = [...document.querySelectorAll(".ff-mes-check:checked")].map((c) => c.dataset.bor);
+  const bors = (window.finBorradoresCache || []).filter((b) => sel.includes(b.id));
+  const total = bors.reduce((t, b) => t + Number(b.total), 0);
+  const btn = $("ffEmitirMes");
+  btn.disabled = !bors.length || !finSiigoListo();
+  btn.title = finSiigoListo() ? "" : "Siigo no está conectado";
+  btn.textContent = bors.length ? `Emitir ${bors.length} factura${bors.length === 1 ? "" : "s"} por ${finPeso(total)}` : "Emitir seleccionadas";
+}
+
+$("ffBtnMes").addEventListener("click", ffAbrirMes);
+$("ffMesLista").addEventListener("change", async (e) => {
+  if (e.target.classList.contains("ff-mes-check")) { ffTotalMes(); return; }
+  const inp = e.target.closest("[data-ff-base]");
+  if (!inp) return;
+  const v = Math.round(Number(inp.value));
+  if (!Number.isFinite(v) || v <= 0) { toast("El valor debe ser mayor a 0.", true); ffPintarMes(); return; }
+  const { error } = await sb.from("fin_borrador_lineas").update({ valor_unitario: v }).eq("id", inp.dataset.ffBase);
+  if (error) return toast("No se pudo guardar: " + error.message, true);
+  ffPintarMes();
+});
+$("ffMesLista").addEventListener("click", async (e) => {
+  const q = e.target.closest("[data-ff-quitar-extra]");
+  if (!q) return;
+  const { error } = await sb.from("fin_borrador_lineas").delete().eq("id", q.dataset.ffQuitarExtra).eq("es_base", false);
+  if (error) return toast("No se pudo quitar: " + error.message, true);
+  toast("Quitado de esta factura (sigue pendiente para después).");
+  ffPintarMes();
+});
+
+$("ffEmitirMes").addEventListener("click", async () => {
+  const sel = [...document.querySelectorAll(".ff-mes-check:checked")].map((c) => c.dataset.bor);
+  const bors = (window.finBorradoresCache || []).filter((b) => sel.includes(b.id));
+  if (!bors.length) return;
+  const total = bors.reduce((t, b) => t + Number(b.total), 0);
+  const lista = bors.map((b) => `• ${b.cliente}: ${finPeso(b.total)} → ${b.correo_facturacion}`).join("\n");
+  if (!window.confirm(`¿Emitir ${bors.length} factura(s) electrónica(s) por ${finPeso(total)}?\n\n${lista}\n\nSe envían a la DIAN y al correo de cada cliente. No se puede deshacer (solo con nota crédito).`)) return;
+  const btn = $("ffEmitirMes"); btn.disabled = true;
+  let ok = 0; const fallos = [];
+  for (const b of bors) {
+    btn.textContent = `Emitiendo ${ok + fallos.length + 1} de ${bors.length}…`;
+    if (b.estado === "borrador") await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", b.id).eq("estado", "borrador");
+    const r = await ffEmitir(b.id);
+    if (r.ok) ok++; else fallos.push(`${b.cliente}: ${r.error}`);
+  }
+  toast(fallos.length ? `Emitidas ${ok}. No salieron: ${fallos.join(" | ")}` : `¡Listo! ${ok} factura(s) emitida(s) y enviadas.`, fallos.length > 0);
+  await ffPintarMes();
   cargarFinanzas();
 });
 
 async function finCargarBorradores() {
-  finCargarSiigoEstado();
-  const mes = `${finMes}-01`;
-  const [{ data: res }, { data: lineas }] = await Promise.all([
-    sb.from("fin_borradores_resumen").select("*").eq("mes_servicio", mes).neq("estado", "descartado").order("cliente"),
-    sb.from("fin_borrador_lineas").select("id, borrador_id, descripcion, cantidad, valor_unitario, es_base, fin_borradores!inner(mes_servicio)").eq("fin_borradores.mes_servicio", mes),
-  ]);
-  const borradores = res || [];
-  window.finBorradoresCache = borradores;
-  const porBorrador = new Map();
-  (lineas || []).forEach((l) => { if (!porBorrador.has(l.borrador_id)) porBorrador.set(l.borrador_id, []); porBorrador.get(l.borrador_id).push(l); });
-  const total = borradores.reduce((t, b) => t + Number(b.total), 0);
-  const aprobados = borradores.filter((b) => b.estado === "aprobado").length;
-  const be = $("finBtnEmitirAprobadas");
-  be.style.display = aprobados ? "inline-block" : "none";
-  be.disabled = !finSiigoListo();
-  be.title = finSiigoListo() ? "" : "Primero conecta Siigo";
-  be.textContent = `Emitir ${aprobados} aprobada${aprobados === 1 ? "" : "s"} en Siigo`;
-  $("finBorradoresResumen").textContent = borradores.length
-    ? `${borradores.length} factura${borradores.length === 1 ? "" : "s"} por ${finPeso(total)} · ${aprobados} aprobada${aprobados === 1 ? "" : "s"}`
-    : "Todavía no hay borradores para este mes. Toca \"Preparar borradores del mes\".";
-  $("finBorradores").innerHTML = borradores.map((b) => {
-    const ls = (porBorrador.get(b.id) || []).sort((x, y) => (y.es_base - x.es_base));
-    const editable = b.estado === "borrador";
-    return `<div class="fin-bor ${b.estado === "aprobado" ? "fb-aprobado" : ""}">
-      <div class="fin-bor-top">
-        <div><strong>${finEsc(b.cliente)}</strong> <span class="sub">NIT ${finEsc(b.nit)} · se envía a ${finEsc(b.correo_facturacion || "—")}</span></div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <strong style="font-size:1.05rem;">${finPeso(b.total)}</strong>
-          ${editable
-            ? `<button class="icon-btn" data-fin-bor-aprobar="${finEsc(b.id)}" type="button">✓ Aprobar</button><button class="icon-btn danger" data-fin-bor-descartar="${finEsc(b.id)}" type="button">Descartar</button>`
-            : b.estado === "aprobado"
-              ? `<span class="pill pill-ok">Aprobada</span><button class="icon-btn" data-fin-bor-reabrir="${finEsc(b.id)}" type="button">Cambiar</button>${finSiigoListo() ? `<button class="icon-btn" data-fin-bor-emitir="${finEsc(b.id)}" type="button">Emitir ahora</button>` : ""}`
-              : b.estado === "emitido"
-                ? `<span class="pill pill-ok">${finEsc(b.factura_numero || "Emitida")}</span><span class="sub">DIAN: ${finEsc(b.dian_estado || "en proceso")} · correo: ${finEsc(b.correo_estado || "—")}</span><button class="icon-btn" data-fin-bor-verificar="${finEsc(b.factura_id)}" type="button">Verificar</button>`
-                : b.estado === "emitiendo" ? `<span class="pill pill-warn">Emitiendo…</span>`
-                : `<span class="pill pill-bad">${finEsc(b.estado)}</span>`}
-        </div>
-      </div>
-      ${b.error ? `<div class="sub" style="color:var(--danger); margin-top:6px;">⚠️ ${finEsc(b.error)}</div>` : ""}
-      <table><tbody>${ls.map((l) => `<tr>
-        <td style="white-space:normal;">${finEsc(l.descripcion)}${Number(l.cantidad) !== 1 ? ` ×${finEsc(l.cantidad)}` : ""}</td>
-        <td style="text-align:right; width:170px;">${editable && l.es_base
-          ? `<input class="fb-valor" type="number" min="1" step="1000" inputmode="numeric" value="${finEsc(Math.round(l.valor_unitario))}" data-fin-bor-valor="${finEsc(l.id)}" title="Cambia el valor y sal del campo para guardar" />`
-          : finPeso(l.cantidad * l.valor_unitario)}</td>
-        <td style="width:40px;">${editable && !l.es_base ? `<button class="icon-btn danger" data-fin-bor-quitar="${finEsc(l.id)}" type="button" title="Quitar de esta factura (vuelve a extras pendientes)">✕</button>` : ""}</td>
-      </tr>`).join("")}</tbody></table>
-    </div>`;
-  }).join("");
+  await finCargarSiigoEstado();
+  if ($("ffNueva").style.display === "block") ffActualizarPreview();
+  if ($("ffMes").style.display === "block") ffPintarMes();
 }
-
-$("finBtnPrepararBorradores").addEventListener("click", async () => {
-  const b = $("finBtnPrepararBorradores");
-  b.disabled = true;
-  const { data, error } = await sb.rpc("fin_preparar_borradores", { p_mes: `${finMes}-01` });
-  b.disabled = false;
-  if (error) return toast("No se pudieron preparar: " + error.message, true);
-  toast(data ? `Listo: ${data} borrador${data === 1 ? "" : "es"} nuevo${data === 1 ? "" : "s"} (y extras agregados).` : "Ya estaban preparados; se agregaron los extras nuevos si había.");
-  finCargarBorradores();
-});
-
-$("finBorradores").addEventListener("change", async (e) => {
-  const inp = e.target.closest("[data-fin-bor-valor]");
-  if (!inp) return;
-  const v = Math.round(Number(inp.value));
-  if (!Number.isFinite(v) || v <= 0) { toast("El valor debe ser mayor a 0.", true); finCargarBorradores(); return; }
-  const { error } = await sb.from("fin_borrador_lineas").update({ valor_unitario: v }).eq("id", inp.dataset.finBorValor);
-  if (error) return toast("No se pudo guardar: " + error.message, true);
-  toast("Valor actualizado.");
-  finCargarBorradores();
-});
-
-$("finBorradores").addEventListener("click", async (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  let error = null;
-  if (b.dataset.finBorEmitir) {
-    const x = (window.finBorradoresCache || []).find((y) => y.id === b.dataset.finBorEmitir);
-    if (!x || !window.confirm(`¿Emitir la factura de ${x.cliente} por ${finPeso(x.total)} en Siigo?\n\nSe envía a la DIAN y a ${x.correo_facturacion}. No se puede deshacer.`)) return;
-    await finEmitirBorrador(x.id, b);
-    cargarFinanzas();
-    return;
-  } else if (b.dataset.finBorVerificar) {
-    b.disabled = true;
-    const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "verificar", factura_id: b.dataset.finBorVerificar } });
-    b.disabled = false;
-    if (error || data?.error) return toast("No se pudo verificar: " + (data?.error || error.message), true);
-    toast(`${data.numero}: DIAN ${data.dian || "sin dato"} · correo ${data.correo || "sin dato"}`);
-    finCargarBorradores();
-    return;
-  } else if (b.dataset.finBorAprobar) {
-    ({ error } = await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", b.dataset.finBorAprobar).eq("estado", "borrador"));
-    if (!error) toast("Aprobada: queda lista para emitir.");
-  } else if (b.dataset.finBorReabrir) {
-    ({ error } = await sb.from("fin_borradores").update({ estado: "borrador", aprobado_en: null }).eq("id", b.dataset.finBorReabrir).eq("estado", "aprobado"));
-  } else if (b.dataset.finBorDescartar) {
-    if (!window.confirm("¿Descartar este borrador? Sus extras vuelven a quedar pendientes.")) return;
-    await sb.from("fin_borrador_lineas").delete().eq("borrador_id", b.dataset.finBorDescartar).eq("es_base", false);
-    ({ error } = await sb.from("fin_borradores").update({ estado: "descartado" }).eq("id", b.dataset.finBorDescartar));
-  } else if (b.dataset.finBorQuitar) {
-    ({ error } = await sb.from("fin_borrador_lineas").delete().eq("id", b.dataset.finBorQuitar).eq("es_base", false));
-  } else return;
-  if (error) return toast("No se pudo: " + error.message, true);
-  finCargarBorradores();
-});
 
 // ---------- Excel para el contador ----------
 $("finBtnContador").addEventListener("click", async () => {
