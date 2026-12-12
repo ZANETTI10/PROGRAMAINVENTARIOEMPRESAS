@@ -856,8 +856,8 @@ body.ficha-abierta { overflow: hidden; }
 .cal-num { font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 4px; }
 .cal-celda .pill { display: block; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 </style>
-<link rel="stylesheet" href="tema.css?v=202612120043" />
-<script src="tema.js?v=202612120043"></script>
+<link rel="stylesheet" href="tema.css?v=202612121031" />
+<script src="tema.js?v=202612121031"></script>
 </head>
 <body>
 
@@ -1190,10 +1190,26 @@ body.ficha-abierta { overflow: hidden; }
       <div class="card">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
           <h3 style="margin:0;">Equipos registrados</h3>
-          <button class="btn-secondary" style="width:auto; margin-top:0;" id="btnCombinarEquipos" type="button" disabled title="Marca 2 equipos (la casilla de la izquierda) para dejar solo el más reciente">Combinar seleccionados</button>
+          <button class="btn-secondary" style="width:auto; margin-top:0;" id="btnCombinarEquipos" type="button" disabled title="Marca 2 equipos (la casilla) para dejar solo el más reciente">Combinar seleccionados</button>
         </div>
-        <p class="sub" style="margin-top:4px;">Si el agente creó un equipo nuevo en vez de actualizar uno que ya habías cargado a mano (porque el nombre no coincidía), marca los dos con la casilla de la izquierda y dale "Combinar seleccionados": se queda el más reciente de los dos (completado con los datos que le falten, como el código de renting) y se borra el más viejo, sin preguntar nada más.</p>
-        <div class="table-wrap">
+        <div class="inv-barra">
+          <input id="invBuscar" type="search" maxlength="80" placeholder="Buscar por nombre, persona, serial, IP o modelo…" />
+          <div class="inv-filtros" id="invFiltros" role="group" aria-label="Filtrar equipos">
+            <button type="button" data-filtro="activos" class="activo">Activos <span></span></button>
+            <button type="button" data-filtro="atencion">Para revisar <span></span></button>
+            <button type="button" data-filtro="en_linea">En línea <span></span></button>
+            <button type="button" data-filtro="manual">Sin agente <span></span></button>
+            <button type="button" data-filtro="inactivo">Dados de baja <span></span></button>
+          </div>
+          <div class="inv-vista" role="group" aria-label="Forma de ver">
+            <button type="button" data-vista-inv="tarjetas" class="activo" title="Ver en tarjetas">▦ Tarjetas</button>
+            <button type="button" data-vista-inv="tabla" title="Ver en tabla con todas las columnas">☰ Tabla</button>
+          </div>
+        </div>
+        <div id="invDuplicados" class="inv-dup" style="display:none;"></div>
+        <div id="gridEquipos" class="inv-grid"></div>
+        <p class="empty-state" id="invSinCoincidencias" style="display:none;">Ningún equipo coincide con la búsqueda o el filtro.</p>
+        <div class="table-wrap" id="invTablaWrap" style="display:none;">
           <table>
             <thead><tr>
               <th></th><th>Estado</th><th>Fecha</th><th>Tipo</th><th>Nombre de red</th><th>Sitio</th><th>Responsable</th>
@@ -2139,11 +2155,11 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612120043"></script>
-<script src="app.js?v=202612120043"></script>
-<script src="seguridad.js?v=202612120043"></script>
-<script src="finanzas.js?v=202612120043"></script>
-<script src="mispendientes.js?v=202612120043"></script>
-<script src="inicio.js?v=202612120043"></script>
+<script src="config.js?v=202612121031"></script>
+<script src="app.js?v=202612121031"></script>
+<script src="seguridad.js?v=202612121031"></script>
+<script src="finanzas.js?v=202612121031"></script>
+<script src="mispendientes.js?v=202612121031"></script>
+<script src="inicio.js?v=202612121031"></script>
 </body>
 </html>

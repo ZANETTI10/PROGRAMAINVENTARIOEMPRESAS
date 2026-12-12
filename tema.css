@@ -373,3 +373,42 @@ html.tema-cambiando * { transition: background-color 0.25s ease, color 0.25s eas
 .ff-prep-titulo { margin-bottom: 6px; }
 .ff-prep-acc { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .ff-prep-acc button { width: auto !important; margin: 0 !important; }
+/* ---------- Inventario: buscador, filtros, tarjetas y repetidos ---------- */
+.inv-barra { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:14px 0 12px; }
+.inv-barra #invBuscar { flex:1 1 260px; min-width:200px; margin:0; }
+.inv-filtros, .inv-vista { display:inline-flex; flex-wrap:wrap; gap:4px; padding:3px; border-radius:11px; background:var(--bg-soft); border:1px solid var(--border-soft); }
+.inv-filtros button, .inv-vista button { border:0; background:transparent; color:var(--text-dim); font:500 0.86rem/1 var(--font-body); padding:8px 11px; border-radius:8px; cursor:pointer; width:auto; margin:0; white-space:nowrap; }
+.inv-filtros button span { color:var(--text-faint); font-variant-numeric:tabular-nums; margin-left:2px; }
+.inv-filtros button.activo, .inv-vista button.activo { background:var(--card); color:var(--text); box-shadow:var(--sombra); }
+.inv-filtros button[data-filtro="atencion"].activo { color:var(--danger); }
+.inv-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(270px, 1fr)); gap:12px; }
+.eq-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 14px 10px; display:flex; flex-direction:column; gap:10px; border-left:4px solid var(--border); transition:background .15s; }
+.eq-card:hover { background:var(--card-hover); }
+.eq-card.e-critico { border-left-color:var(--danger); }
+.eq-card.e-advertencia { border-left-color:var(--warn); }
+.eq-card.e-en_linea { border-left-color:var(--ok); }
+.eq-card.e-inactivo { opacity:.62; }
+.eq-card.e-repetido { box-shadow:0 0 0 2px var(--warn-soft); }
+.eq-card-head { display:flex; gap:10px; align-items:flex-start; }
+.eq-card-icono { width:38px; height:38px; border-radius:10px; background:var(--accent-soft); display:grid; place-items:center; font-size:1.15rem; flex:none; }
+.eq-card-titulo { flex:1; min-width:0; }
+.eq-card-titulo b { display:block; font:600 0.98rem/1.25 var(--font-display); color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.eq-card-titulo small { display:block; color:var(--text-dim); font-size:0.84rem; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.eq-card-head input[type=checkbox] { width:16px; height:16px; min-width:0; margin:3px 0 0; padding:0; flex:none; }
+.eq-card-estado { display:flex; flex-wrap:wrap; gap:5px; }
+.eq-card-datos { display:grid; grid-template-columns:auto 1fr; gap:3px 10px; margin:0; font-size:0.84rem; }
+.eq-card-datos dt { color:var(--text-faint); }
+.eq-card-datos dd { margin:0; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.eq-card-datos dd.mono { font-family:var(--font-mono); font-size:0.8rem; }
+.eq-card-acciones { display:flex; gap:4px; justify-content:flex-end; border-top:1px solid var(--border-soft); padding-top:8px; margin-top:auto; }
+.inv-dup { border:1px solid var(--warn); background:var(--warn-soft); border-radius:var(--radius); padding:12px 14px; margin-bottom:12px; }
+.inv-dup-head { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+.inv-dup-head b { color:var(--warn); }
+.inv-dup-grupo { background:var(--card); border-radius:10px; padding:10px 12px; margin-top:10px; }
+.inv-dup-grupo h5 { margin:0 0 6px; font:600 0.9rem var(--font-body); color:var(--text); }
+.inv-dup-grupo ul { list-style:none; margin:0 0 8px; padding:0; font-size:0.86rem; }
+.inv-dup-grupo li { padding:3px 0; color:var(--text-dim); }
+.inv-dup-grupo li.queda { color:var(--text); font-weight:600; }
+.inv-dup-grupo li.queda::before { content:"✓ Se queda: "; color:var(--ok); }
+.inv-dup-grupo li.sale::before { content:"✕ Se borra: "; color:var(--danger); }
+@media (max-width:640px) { .inv-filtros, .inv-vista { width:100%; } .inv-filtros button { flex:1; } }

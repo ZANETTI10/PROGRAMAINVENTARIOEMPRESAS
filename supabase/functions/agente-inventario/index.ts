@@ -352,24 +352,40 @@ Deno.serve(async (req) => {
 
     // ---- Buscar si este equipo ya existía, para actualizar en vez de
     // duplicar ----
+    // Se compara sin importar mayúsculas ni espacios, y si por algún motivo
+    // ya hay varias filas con el mismo serial se actualiza la más reciente
+    // (antes, con dos filas iguales la búsqueda fallaba y se creaba una
+    // tercera). Los seriales genéricos que traen algunos equipos armados
+    // ("To be filled by O.E.M.", "Default string"...) no sirven para
+    // identificar: en ese caso se busca por nombre de red.
+    const SERIAL_GENERICO = /^(to be filled by o\.?e\.?m\.?|default string|system serial number|chassis serial number|not specified|not applicable|none|n\/?a|n\/?t|no aplica|0+|1234567890?|x+|-+)$/i;
+    const serialUtil = serial && serial.length >= 4 && !SERIAL_GENERICO.test(serial) ? serial : null;
+    const literal = (t: string) => t.replace(/[\\%_]/g, (c) => "\\" + c);
     let existente: { id: string } | null = null;
-    if (serial) {
+    if (serialUtil) {
       const { data } = await admin
         .from("equipos")
         .select("id")
         .eq("empresa_id", empresaId)
-        .eq("serial", serial)
-        .maybeSingle();
-      existente = data;
+        .ilike("serial", literal(serialUtil))
+        .order("actualizado_en", { ascending: false, nullsFirst: false })
+        .limit(1);
+      existente = data?.[0] ?? null;
     }
     if (!existente && nombreRed) {
       const { data } = await admin
         .from("equipos")
-        .select("id")
+        .select("id, serial")
         .eq("empresa_id", empresaId)
-        .eq("nombre_red", nombreRed)
-        .maybeSingle();
-      existente = data;
+        .ilike("nombre_red", literal(nombreRed))
+        .order("actualizado_en", { ascending: false, nullsFirst: false })
+        .limit(1);
+      const porNombre = data?.[0] ?? null;
+      // Mismo nombre pero otro serial real = es otro computador que heredó
+      // el nombre (p. ej. cambiaron el portátil): no se pisa el registro viejo.
+      const serialViejo = porNombre?.serial ? String(porNombre.serial).trim() : "";
+      const otroEquipo = serialUtil && serialViejo.length >= 4 && !SERIAL_GENERICO.test(serialViejo) && serialViejo.toUpperCase() !== serialUtil.toUpperCase();
+      existente = porNombre && !otroEquipo ? { id: porNombre.id } : null;
     }
 
     const ahora = new Date().toISOString();

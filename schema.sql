@@ -323,3 +323,54 @@ create policy servidores_estado_select on servidores_estado for select
 --                                 llame al endpoint /enviar del wpp-bridge).
 --   ALERTA_WHATSAPP_NUMERO     -> el número de WhatsApp que debe recibir
 --                                 el aviso, ej: "573001234567".
+
+-- ============================================================
+-- Unir equipos repetidos (mismo serial). Solo administradores.
+-- El que se queda se completa con los datos que le falten y recibe
+-- los reportes, pendientes e historial de los repetidos; luego se
+-- borran los repetidos. (dic 2026)
+-- ============================================================
+create or replace function public.unir_equipos(p_principal uuid, p_otros uuid[])
+returns int language plpgsql security definer set search_path = public as $$
+declare p jsonb; o record; k text; n int;
+begin
+  if not public.is_admin() then raise exception 'Solo un administrador puede unir equipos repetidos'; end if;
+  select to_jsonb(e) into p from public.equipos e where e.id = p_principal;
+  if p is null then raise exception 'El equipo principal ya no existe'; end if;
+  for o in select to_jsonb(e) j from public.equipos e
+           where e.id = any(p_otros) and e.id <> p_principal and e.empresa_id = (p->>'empresa_id')::uuid
+           order by coalesce(e.actualizado_en, e.created_at) desc loop
+    for k in select jsonb_object_keys(o.j) loop
+      continue when k in ('id','empresa_id','created_at','inactivo','inactivo_motivo','inactivo_en','password_admin');
+      if (p->k is null or jsonb_typeof(p->k) = 'null' or p->>k = '' or p->k = 'false'::jsonb)
+         and not (o.j->k is null or jsonb_typeof(o.j->k) = 'null' or o.j->>k = '' or o.j->k = 'false'::jsonb) then
+        p := jsonb_set(p, array[k], o.j->k);
+      end if;
+    end loop;
+    if o.j->>'origen' = 'agente' then p := jsonb_set(p, '{origen}', '"agente"'); end if;
+  end loop;
+  update public.equipos e set
+    tipo_equipo = r.tipo_equipo, nombre_red = r.nombre_red, sitio = r.sitio, responsable = r.responsable, referencia = r.referencia,
+    serial = r.serial, procesador = r.procesador, memoria_ram = r.memoria_ram, tipo_memoria = r.tipo_memoria, disco_duro = r.disco_duro,
+    tipo_disco = r.tipo_disco, licencia_so = r.licencia_so, tipo_licencia = r.tipo_licencia, comentarios = r.comentarios,
+    registrado_por = r.registrado_por, origen = r.origen, actualizado_en = r.actualizado_en, disco_libre_pct = r.disco_libre_pct,
+    es_renting = r.es_renting, codigo_renting = r.codigo_renting, ip_local = r.ip_local, usuario_sesion = r.usuario_sesion,
+    ultimo_reinicio = r.ultimo_reinicio, windows_activado = r.windows_activado, antivirus_estado = r.antivirus_estado,
+    renting_inicio = r.renting_inicio, renting_fin = r.renting_fin, renting_proveedor = r.renting_proveedor, usuario_admin = r.usuario_admin,
+    seguridad = r.seguridad, seguridad_nivel = r.seguridad_nivel, seguridad_actualizado_en = r.seguridad_actualizado_en,
+    rendimiento = r.rendimiento, agente_version = r.agente_version, es_servidor = r.es_servidor,
+    mantenimiento_periodicidad_meses = r.mantenimiento_periodicidad_meses, mantenimiento_proximo = r.mantenimiento_proximo,
+    password_admin_cifrada = r.password_admin_cifrada
+  from jsonb_populate_record(null::public.equipos, p) r
+  where e.id = p_principal;
+  update public.reportes_trabajo set equipo_id = p_principal where equipo_id = any(p_otros) and equipo_id <> p_principal;
+  update public.pendientes set equipo_id = p_principal where equipo_id = any(p_otros) and equipo_id <> p_principal;
+  update public.equipos_historial set equipo_id = p_principal where equipo_id = any(p_otros) and equipo_id <> p_principal;
+  update public.mantenimientos_historial set equipo_id = p_principal where equipo_id = any(p_otros) and equipo_id <> p_principal;
+  delete from public.equipos e where e.id = any(p_otros) and e.id <> p_principal and e.empresa_id = (p->>'empresa_id')::uuid;
+  get diagnostics n = row_count;
+  perform public.auditar('unir_equipos', 'equipos', p_principal::text, jsonb_build_object('borrados', n, 'ids', to_jsonb(p_otros)));
+  return n;
+end $$;
+revoke execute on function public.unir_equipos(uuid, uuid[]) from public, anon;
+grant execute on function public.unir_equipos(uuid, uuid[]) to authenticated;
