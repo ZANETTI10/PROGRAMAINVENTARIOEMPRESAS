@@ -74,7 +74,58 @@ const NIVELES_SEG = {
   riesgo: { etiqueta: "En riesgo", icono: "⛔", pill: "pill-bad", dr: "dr-bad" },
   sin_reporte: { etiqueta: "Sin reportar", icono: "?", pill: "pill-warn", dr: "dr-muted" },
   sin_datos: { etiqueta: "Sin datos", icono: "○", pill: "", dr: "dr-muted" },
+  revisado: { etiqueta: "Revisado", icono: "✓", pill: "pill-rev", dr: "dr-ok" },
 };
+
+// ------------------------------------------------------------
+// Revisado con el cliente: lo que se deja así a propósito
+// (firewall apagado porque un programa lo pide, Windows sin
+// actualizar porque el software contable no aguanta la versión,
+// etc.). Queda anotado quién lo revisó, por qué, quién del cliente
+// lo autorizó y hasta cuándo. Mientras esté vigente no cuenta como
+// problema; al vencer vuelve a aparecer solo. Las amenazas (virus)
+// nunca se pueden marcar así. La base de datos pone el nombre de
+// quien lo marcó y el tope de fechas; nada de eso lo decide el
+// navegador.
+// ------------------------------------------------------------
+
+let segExcepciones = [];
+const TIPOS_REVISABLES = {
+  firewall: "Firewall de Windows apagado",
+  windows_update: "Windows sin actualizar",
+  disco: "Disco casi lleno",
+  firmas: "Antivirus desactualizado",
+  antivirus: "Antivirus de Windows apagado",
+  otro: "Otro aviso",
+};
+
+async function cargarExcepcionesSeg() {
+  const { data, error } = await sb.from("seguridad_excepciones")
+    .select("id, equipo_id, tipo, motivo, autorizado_por, revisado_por, revisado_nombre, creado_en, vence")
+    .is("retirada_en", null).order("creado_en", { ascending: false });
+  if (!error) segExcepciones = data || [];
+  return segExcepciones;
+}
+
+function hoyISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function excepcionesDe(equipoId) {
+  const hoy = hoyISO();
+  return segExcepciones.filter((x) => x.equipo_id === equipoId && x.vence >= hoy);
+}
+
+function claveRevisable(motivo, nivel) {
+  const c = tipoProblemaSeguridad(motivo, nivel).clave;
+  if (c.startsWith("otro:")) return "otro";
+  return TIPOS_REVISABLES[c] ? c : null;
+}
+
+function puedeRevisar(tipo) {
+  return !!tipo && (tipo !== "antivirus" || perfil.rol === "admin");
+}
 
 // Un equipo que lleva más de 2 días sin reportar no se puede dar por
 // "protegido": lo último que se supo puede ya no ser cierto.
@@ -82,8 +133,18 @@ function estadoSeguridadEquipo(r) {
   if (r.origen !== "agente") return { nivel: "sin_datos", motivo: "Sin agente instalado" };
   if (!r.seguridad || !r.seguridad_nivel) return { nivel: "sin_datos", motivo: "El agente de este equipo es de la versión anterior: hay que actualizarlo" };
   const horas = r.actualizado_en ? (Date.now() - new Date(r.actualizado_en).getTime()) / 3600000 : Infinity;
-  if (horas > 48) return { nivel: "sin_reporte", motivo: `No reporta ${formatearHaceTiempo(r.actualizado_en)}` };
-  return { nivel: r.seguridad_nivel, motivo: (r.seguridad.motivos || [])[0] || "" };
+  if (horas > 48) return { nivel: "sin_reporte", motivo: `No reporta ${formatearHaceTiempo(r.actualizado_en)}`, motivos: [], aceptados: [] };
+  const nivel = r.seguridad_nivel;
+  const todos = r.seguridad.motivos || [];
+  const exc = excepcionesDe(r.id);
+  if (!exc.length || !["riesgo", "advertencia"].includes(nivel)) return { nivel, motivo: todos[0] || "", motivos: todos, aceptados: [] };
+  const tipos = new Set(exc.map((x) => x.tipo));
+  const quedan = todos.filter((m) => !tipos.has(claveRevisable(m, nivel)));
+  const aceptados = todos.filter((m) => tipos.has(claveRevisable(m, nivel)))
+    .map((m) => ({ texto: m, exc: exc.find((x) => x.tipo === claveRevisable(m, nivel)) }));
+  if (!quedan.length) return { nivel: "revisado", motivo: "Revisado con el cliente: " + aceptados.map((a) => a.exc.motivo).join("; "), motivos: [], aceptados };
+  const grave = quedan.some((m) => tipoProblemaSeguridad(m, nivel).grave);
+  return { nivel: nivel === "riesgo" && grave ? "riesgo" : "advertencia", motivo: quedan[0], motivos: quedan, aceptados };
 }
 
 function pillSeguridadHtml(r) {
@@ -141,8 +202,12 @@ function seccionSeguridadHtml(r) {
 
   const def = s.defender;
   const usaDefender = s.protector === "Microsoft Defender" || (!s.protector && def);
-  const motivos = (s.motivos || []).length
-    ? `<ul class="seg-motivos">${s.motivos.map((m) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>`
+  const est2 = est.nivel === "sin_reporte" ? { motivos: s.motivos || [], aceptados: [] } : est;
+  const motivos = (est2.motivos.length || est2.aceptados.length)
+    ? `<ul class="seg-motivos">${est2.motivos.map((m) => {
+        const tipo = claveRevisable(m, r.seguridad_nivel);
+        return `<li>${escapeHtml(m)}${puedeRevisar(tipo) ? ` <button class="icon-btn seg-rev-btn" type="button" data-seg-aceptar="${escapeAttr(r.id)}" data-seg-tipo="${tipo}" data-seg-mot="${escapeAttr(m)}">Revisado ✓</button>` : ""}</li>`;
+      }).join("")}${est2.aceptados.map((a) => `<li class="seg-aceptado">${escapeHtml(a.texto)}<br><span class="sub">✓ Revisado con el cliente: ${escapeHtml(a.exc.motivo)}${a.exc.autorizado_por ? ` · autorizó ${escapeHtml(a.exc.autorizado_por)}` : ""} · vence ${fmtFechaCorta(a.exc.vence)}</span></li>`).join("")}</ul>`
     : "";
 
   const botones = usaDefender
@@ -245,6 +310,7 @@ async function cargarSeguridad() {
       sb.from("equipos_comandos").select("accion, estado, resultado, creado_en, equipos!inner(nombre_red, empresa_id)").eq("creado_por", "Respuesta automática").order("creado_en", { ascending: false }).limit(15),
     ]);
 
+    await cargarExcepcionesSeg();
     if (eqResp.error) {
       $("segEmpresas").innerHTML = `<p class="empty-state">No se pudo cargar la seguridad: ${escapeHtml(eqResp.error.message)}.<br>Si es la primera vez, falta correr <code>supabase/seguridad.sql</code> en Supabase.</p>`;
       $("segResumen").style.display = "none";
@@ -254,6 +320,7 @@ async function cargarSeguridad() {
     pintarResumenSeguridad();
     pintarEmpresasSeguridad();
     pintarAtencionSeguridad();
+    pintarRevisadosSeguridad();
 
     const nombreEmpresa = (id) => (empresas.find((e) => e.id === id) || {}).nombre || "";
     const amenazas = amResp.data || [];
@@ -271,7 +338,7 @@ async function cargarSeguridad() {
 }
 
 function contarNiveles(equipos) {
-  const c = { protegido: 0, advertencia: 0, riesgo: 0, sin_reporte: 0, sin_datos: 0 };
+  const c = { protegido: 0, advertencia: 0, riesgo: 0, sin_reporte: 0, sin_datos: 0, revisado: 0 };
   equipos.forEach((r) => { c[estadoSeguridadEquipo(r).nivel]++; });
   return c;
 }
@@ -279,7 +346,7 @@ function contarNiveles(equipos) {
 function pintarResumenSeguridad() {
   const c = contarNiveles(segEquipos);
   $("segResumen").innerHTML = `
-    <div class="dash-resumen-item dr-ok"><div class="dr-icon">✓</div><span class="dr-num">${c.protegido}</span><span class="dr-label">Protegidos</span></div>
+    <div class="dash-resumen-item dr-ok"><div class="dr-icon">✓</div><span class="dr-num">${c.protegido + c.revisado}</span><span class="dr-label">Protegidos${c.revisado ? ` <span class="sub">(${c.revisado} revisado${c.revisado === 1 ? "" : "s"})</span>` : ""}</span></div>
     <div class="dash-resumen-item dr-warn"><div class="dr-icon">⚠</div><span class="dr-num">${c.advertencia}</span><span class="dr-label">Con advertencia</span></div>
     <div class="dash-resumen-item dr-bad"><div class="dr-icon">⛔</div><span class="dr-num">${c.riesgo}</span><span class="dr-label">En riesgo</span></div>
     <div class="dash-resumen-item dr-muted"><div class="dr-icon">○</div><span class="dr-num">${c.sin_reporte + c.sin_datos}</span><span class="dr-label">Sin vigilancia</span></div>`;
@@ -321,13 +388,13 @@ function pintarEmpresasSeguridad() {
     const c = contarNiveles(eqs);
     const conAgente = eqs.filter((r) => r.origen === "agente");
     const viejos = conAgente.filter((r) => r.agente_version !== VERSION_AGENTE_ACTUAL);
-    const color = c.riesgo ? "var(--danger)" : (c.advertencia || c.sin_reporte) ? "var(--warn)" : c.protegido ? "var(--ok)" : "var(--text-faint)";
+    const color = c.riesgo ? "var(--danger)" : (c.advertencia || c.sin_reporte) ? "var(--warn)" : (c.protegido + c.revisado) ? "var(--ok)" : "var(--text-faint)";
     const pendientes = c.riesgo + c.advertencia + c.sin_reporte;
     const texto = !conAgente.length
       ? "Sin agente instalado: no se está vigilando."
       : pendientes
-        ? `${c.protegido} de ${conAgente.length} equipos bien · ${pendientes} por revisar${c.riesgo ? ` (${c.riesgo} en riesgo)` : ""}`
-        : `Los ${conAgente.length} equipos vigilados están bien.`;
+        ? `${c.protegido + c.revisado} de ${conAgente.length} equipos bien · ${pendientes} por revisar${c.riesgo ? ` (${c.riesgo} en riesgo)` : ""}`
+        : `Los ${conAgente.length} equipos vigilados están bien${c.revisado ? ` (${c.revisado} revisado${c.revisado === 1 ? "" : "s"} con el cliente)` : ""}.`;
     const auto = emp.seguridad_auto !== false;
     return `
       <div class="seg-emp">
@@ -350,30 +417,123 @@ function pintarAtencionSeguridad() {
   segEquipos.forEach((r) => {
     const est = estadoSeguridadEquipo(r);
     if (!["riesgo", "advertencia", "sin_reporte"].includes(est.nivel)) return;
-    const motivos = est.nivel === "sin_reporte" ? [est.motivo] : ((r.seguridad && r.seguridad.motivos) || [est.motivo]);
+    const motivos = est.nivel === "sin_reporte" ? [est.motivo] : (est.motivos.length ? est.motivos : [est.motivo]);
     motivos.forEach((mot) => {
       const t = tipoProblemaSeguridad(mot, est.nivel);
       if (!grupos.has(t.clave)) grupos.set(t.clave, { ...t, equipos: [] });
       const g = grupos.get(t.clave);
       if (est.nivel === "riesgo") g.grave = true;
-      if (!g.equipos.some((x) => x.r.id === r.id)) g.equipos.push({ r, detalle: mot });
+      if (!g.equipos.some((x) => x.r.id === r.id)) g.equipos.push({ r, detalle: mot, tipo: est.nivel === "sin_reporte" ? null : claveRevisable(mot, r.seguridad_nivel) });
     });
   });
   const lista = [...grupos.values()].sort((a, b) => (b.grave - a.grave) || (b.equipos.length - a.equipos.length));
   $("segTareasEmpty").style.display = lista.length ? "none" : "block";
+  const ayuda = $("segTareasAyuda");
+  if (ayuda) ayuda.style.display = lista.length ? "block" : "none";
   const nombreEmp = (id) => (empresas.find((e) => e.id === id) || {}).nombre || "";
+  const botonRev = (r, tipo, detalle) => puedeRevisar(tipo)
+    ? `<button class="icon-btn seg-rev-btn" data-seg-aceptar="${escapeAttr(r.id)}" data-seg-tipo="${tipo}" data-seg-mot="${escapeAttr(detalle || "")}" type="button" title="Se deja así a propósito: queda anotado y deja de contar como problema">Revisado ✓</button>` : "";
   $("segTareas").innerHTML = lista.map((g, i) => `
     <details class="seg-tarea ${g.grave ? "st-bad" : "st-warn"}" ${i === 0 ? "open" : ""}>
       <summary>
         <span class="st-num">${g.equipos.length}</span>
         <div><div class="st-titulo">${g.grave ? "⛔ " : ""}${escapeHtml(g.titulo)}</div><div class="st-hacer">👉 ${escapeHtml(g.hacer)}</div></div>
       </summary>
-      <ul>${g.equipos.map(({ r, detalle }) => `
+      <ul>${g.equipos.map(({ r, detalle, tipo }) => `
         <li><span><strong>${escapeHtml(nombreEmp(r.empresa_id))}</strong> · ${escapeHtml(r.nombre_red || "Equipo")}${r.responsable ? ` <span class="sub">(${escapeHtml(r.responsable)})</span>` : ""}<br><span class="sub">${escapeHtml(detalle || "")}</span></span>
-          <span><button class="icon-btn" data-seg-detalle="${escapeAttr(r.id)}" type="button">Abrir equipo</button><button class="icon-btn" data-seg-ficha="${escapeAttr(r.id)}" type="button">Ficha</button></span></li>`).join("")}
+          <span>${botonRev(r, tipo, detalle)}<button class="icon-btn" data-seg-detalle="${escapeAttr(r.id)}" type="button">Abrir equipo</button><button class="icon-btn" data-seg-ficha="${escapeAttr(r.id)}" type="button">Ficha</button></span></li>`).join("")}
       </ul>
     </details>`).join("");
 }
+
+// Lista de lo revisado con el cliente: la "auditoría interna".
+function pintarRevisadosSeguridad() {
+  const caja = $("segRevisados");
+  if (!caja) return;
+  const hoy = hoyISO();
+  const en15 = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
+  const nombreEmp = (id) => (empresas.find((e) => e.id === id) || {}).nombre || "";
+  const eq = (id) => segEquipos.find((r) => r.id === id) || {};
+  const vigentes = segExcepciones.filter((x) => x.vence >= hoy && eq(x.equipo_id).id);
+  $("segRevisadosNum").innerHTML = vigentes.length ? `<span class="pill pill-rev">${vigentes.length}</span>` : "";
+  if (!vigentes.length) {
+    caja.innerHTML = `<p class="empty-state" style="padding:14px 0;">Nada marcado todavía. Cuando algo se deja así a propósito (por ejemplo, el firewall apagado porque un programa del cliente lo pide), toca "Revisado ✓" en el problema y queda anotado aquí.</p>`;
+    return;
+  }
+  caja.innerHTML = `<ul class="seg-rev-lista">${vigentes.map((x) => {
+    const r = eq(x.equipo_id);
+    const pronto = x.vence <= en15;
+    const puedeQuitar = perfil.rol === "admin" || x.revisado_por === window.miUsuarioId;
+    return `<li>
+      <div class="srl-txt">
+        <span><strong>${escapeHtml(nombreEmp(r.empresa_id))} · ${escapeHtml(r.nombre_red || "Equipo")}</strong> — ${escapeHtml(TIPOS_REVISABLES[x.tipo] || x.tipo)}</span>
+        <span class="srl-por">${escapeHtml(x.motivo)}${x.autorizado_por ? ` · Autorizó: ${escapeHtml(x.autorizado_por)}` : ""}</span>
+        <span class="sub">Revisó ${escapeHtml(x.revisado_nombre || "—")} el ${fmtFechaCorta(x.creado_en.slice(0, 10))} · ${pronto ? `<span class="pill pill-warn">vence ${fmtFechaCorta(x.vence)}</span>` : `vigente hasta ${fmtFechaCorta(x.vence)}`}</span>
+      </div>
+      ${puedeQuitar ? `<button class="icon-btn" type="button" data-seg-quitar="${escapeAttr(x.id)}">Quitar</button>` : ""}
+    </li>`;
+  }).join("")}</ul>`;
+}
+
+// Ventana para marcar algo como revisado
+let segRevActual = null;
+function abrirRevisado(equipoId, tipo, detalle) {
+  const r = segEquipos.find((x) => x.id === equipoId) || (typeof equipos !== "undefined" ? (equipos.find?.((x) => x.id === equipoId)) : null) || { id: equipoId };
+  segRevActual = { equipoId, tipo, r };
+  const nombreEmp = (empresas.find((e) => e.id === r.empresa_id) || {}).nombre || "";
+  $("segRevQue").innerHTML = `<strong>${escapeHtml([nombreEmp, r.nombre_red].filter(Boolean).join(" · ") || "Equipo")}</strong><br><span class="sub">${escapeHtml(detalle || TIPOS_REVISABLES[tipo] || "")}</span>`;
+  $("segRevMotivo").value = "";
+  $("segRevAutorizo").value = "";
+  const esAv = tipo === "antivirus";
+  $("segRevVence").innerHTML = (esAv ? [[1, "1 mes"], [3, "3 meses"]] : [[3, "3 meses"], [6, "6 meses"], [12, "1 año"]])
+    .map(([m, t]) => `<option value="${m}" ${m === (esAv ? 3 : 6) ? "selected" : ""}>${t}</option>`).join("");
+  // Otros avisos del mismo equipo que también se pueden dejar revisados
+  const est = r.seguridad ? estadoSeguridadEquipo(r) : { motivos: [] };
+  const otros = [...new Set((est.motivos || []).map((m) => claveRevisable(m, r.seguridad_nivel)).filter((t) => t && t !== tipo && puedeRevisar(t)))];
+  segRevActual.otros = otros;
+  $("segRevTodoBox").style.display = otros.length ? "flex" : "none";
+  $("segRevTodo").checked = false;
+  $("segRevTodoTxt").textContent = `También dejar revisado lo demás de este equipo: ${otros.map((t) => TIPOS_REVISABLES[t].toLowerCase()).join(", ")}`;
+  $("segRevError").textContent = "";
+  $("segRevDialog").showModal();
+  $("segRevMotivo").focus();
+}
+
+async function guardarRevisado() {
+  const motivo = $("segRevMotivo").value.trim();
+  if (motivo.length < 5) { $("segRevError").textContent = "Escribe por qué se deja así (mínimo unas palabras)."; return; }
+  const meses = parseInt($("segRevVence").value, 10);
+  const d = new Date(); d.setMonth(d.getMonth() + meses);
+  const vence = d.toISOString().slice(0, 10);
+  const tipos = [segRevActual.tipo, ...($("segRevTodo").checked ? segRevActual.otros : [])];
+  const autorizado = $("segRevAutorizo").value.trim().slice(0, 120) || null;
+  const filas = tipos.map((tipo) => ({ equipo_id: segRevActual.equipoId, tipo, motivo: motivo.slice(0, 500), autorizado_por: autorizado, vence }));
+  $("segRevGuardar").disabled = true;
+  const { error } = await sb.from("seguridad_excepciones").insert(filas);
+  $("segRevGuardar").disabled = false;
+  if (error) { $("segRevError").textContent = "No se pudo guardar: " + error.message; return; }
+  $("segRevDialog").close();
+  toast(tipos.length > 1 ? "Quedaron revisados y anotados." : "Quedó revisado y anotado.");
+  await cargarExcepcionesSeg();
+  if (vistaSeguridadActiva()) cargarSeguridad();
+  if (typeof cargarInicio === "function") cargarInicio();
+}
+
+document.addEventListener("click", async (e) => {
+  const ac = e.target.closest("[data-seg-aceptar]");
+  if (ac) { abrirRevisado(ac.dataset.segAceptar, ac.dataset.segTipo, ac.dataset.segMot); return; }
+  const q = e.target.closest("[data-seg-quitar]");
+  if (q) {
+    if (!confirm("¿Quitar esta revisión? El aviso vuelve a contar como problema.")) return;
+    const { error } = await sb.from("seguridad_excepciones").update({ retirada_en: new Date().toISOString() }).eq("id", q.dataset.segQuitar);
+    if (error) { toast("No se pudo quitar: " + error.message, true); return; }
+    toast("Revisión quitada.");
+    await cargarExcepcionesSeg();
+    if (vistaSeguridadActiva()) cargarSeguridad();
+  }
+});
+$("segRevGuardar").addEventListener("click", guardarRevisado);
+$("segRevCancelar").addEventListener("click", () => $("segRevDialog").close());
 
 $("btnActualizarSeguridad").addEventListener("click", cargarSeguridad);
 
@@ -455,7 +615,7 @@ function nivelRendimiento(rend) {
 
 function nivelSeguridadFicha(r) {
   const est = estadoSeguridadEquipo(r);
-  const mapa = { protegido: "bien", advertencia: "aviso", riesgo: "malo", sin_reporte: "aviso", sin_datos: "nada" };
+  const mapa = { protegido: "bien", revisado: "bien", advertencia: "aviso", riesgo: "malo", sin_reporte: "aviso", sin_datos: "nada" };
   return { nivel: mapa[est.nivel], texto: NIVELES_SEG[est.nivel].etiqueta };
 }
 
@@ -581,6 +741,7 @@ function cerrarFicha() {
 
 async function abrirFichaEquipo(equipoId) {
   mostrarFicha(`<p class="f-tenue" style="padding:40px 0; text-align:center;">Cargando…</p>`);
+  await cargarExcepcionesSeg();
   const desde = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: r, error }, { data: amenazas }] = await Promise.all([
     sb.from("equipos").select("*").eq("id", equipoId).maybeSingle(),
@@ -602,11 +763,14 @@ async function abrirFichaEquipo(equipoId) {
     : (!rend ? `<p class="f-nota">El agente de este equipo es de la versión anterior y todavía no reporta rendimiento ni protección. Al actualizarlo esta ficha se completa sola.</p>` : "");
 
   const rec = (rend && rend.recomendaciones) || [];
-  const motivosSeg = (r.seguridad && r.seguridad.motivos) || [];
-  const recomendacionesHtml = (rec.length || motivosSeg.length)
+  const estF = estadoSeguridadEquipo(r);
+  const motivosSeg = estF.nivel === "sin_reporte" ? ((r.seguridad && r.seguridad.motivos) || []) : (estF.motivos || []);
+  const aceptadosF = estF.aceptados || [];
+  const recomendacionesHtml = (rec.length || motivosSeg.length || aceptadosF.length)
     ? `<ul class="f-recs">
         ${rec.map((x) => `<li class="${x.nivel === "alta" ? "f-rec-alta" : "f-rec-media"}"><strong>${escapeHtml(x.titulo)}</strong><span>${escapeHtml(x.detalle)}</span></li>`).join("")}
         ${motivosSeg.map((m) => `<li class="${r.seguridad_nivel === "riesgo" ? "f-rec-alta" : "f-rec-media"}"><strong>Protección</strong><span>${escapeHtml(m)}</span></li>`).join("")}
+        ${aceptadosF.map((a) => `<li class="f-rec-rev"><strong>Revisado con el cliente</strong><span>${escapeHtml(a.texto)} — ${escapeHtml(a.exc.motivo)}${a.exc.autorizado_por ? `. Autorizó: ${escapeHtml(a.exc.autorizado_por)}` : ""}. Revisión del ${fmtFechaCorta(a.exc.creado_en.slice(0, 10))}, vigente hasta ${fmtFechaCorta(a.exc.vence)}.</span></li>`).join("")}
       </ul>`
     : (rend ? `<p class="f-ok-linea">✓ No hay nada que esté frenando este equipo ni dejándolo desprotegido.</p>` : `<p class="f-tenue">Sin datos suficientes para recomendar.</p>`);
 
@@ -661,6 +825,7 @@ async function abrirFichaEquipo(equipoId) {
 // Informe de toda la empresa en una hoja: lo que se entrega cada mes.
 async function abrirInformeEmpresa(empresaId) {
   mostrarFicha(`<p class="f-tenue" style="padding:40px 0; text-align:center;">Cargando…</p>`);
+  await cargarExcepcionesSeg();
   const desde = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: equipos, error }, { data: amenazas }, { data: autos }] = await Promise.all([
     sb.from("equipos").select("*").eq("empresa_id", empresaId).order("nombre_red"),
@@ -679,7 +844,8 @@ async function abrirInformeEmpresa(empresaId) {
     const seg = nivelSeguridadFicha(r);
     const ren = nivelRendimiento(r.rendimiento);
     const rec = ((r.rendimiento && r.rendimiento.recomendaciones) || []).map((x) => x.titulo);
-    const mot = (r.seguridad && r.seguridad.motivos) || [];
+    const estI = estadoSeguridadEquipo(r);
+    const mot = estI.nivel === "sin_reporte" ? ((r.seguridad && r.seguridad.motivos) || []) : [...(estI.motivos || []), ...(estI.aceptados || []).map((a) => `Revisado con el cliente: ${a.texto} — ${a.exc.motivo}`)];
     return `<tr>
       <td><strong>${escapeHtml(r.nombre_red || r.serial || "Equipo")}</strong><br><span class="f-tenue">${escapeHtml(r.responsable || "")}</span></td>
       <td>${estadoBloque(seg.nivel, seg.texto)}</td>
@@ -694,7 +860,7 @@ async function abrirInformeEmpresa(empresaId) {
 
     <section class="f-resumen f-resumen-4">
       <div class="f-resumen-item"><span class="f-resumen-et">Equipos</span><span class="f-numero">${lista.length}</span></div>
-      <div class="f-resumen-item"><span class="f-resumen-et">Protegidos</span><span class="f-numero">${c.protegido}</span></div>
+      <div class="f-resumen-item"><span class="f-resumen-et">Protegidos</span><span class="f-numero">${c.protegido + c.revisado}</span></div>
       <div class="f-resumen-item"><span class="f-resumen-et">Requieren atención</span><span class="f-numero">${c.advertencia + c.riesgo}</span></div>
       <div class="f-resumen-item"><span class="f-resumen-et">Sin vigilancia</span><span class="f-numero">${c.sin_datos + c.sin_reporte}</span></div>
     </section>

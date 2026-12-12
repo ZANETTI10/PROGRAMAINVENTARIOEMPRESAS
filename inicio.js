@@ -45,12 +45,13 @@ async function cargarInicio() {
   const [rep, pend, riesgo, viejos] = await Promise.all([
     sb.from("reportes_trabajo").select("id", { count: "exact", head: true }).eq("fecha", hoy),
     sb.from("pendientes").select("id, fecha_vencimiento").eq("hecho", false),
-    sb.from("equipos").select("id, nombre_red, empresa_id").eq("seguridad_nivel", "riesgo").eq("inactivo", false),
+    sb.from("equipos").select("id, nombre_red, empresa_id, origen, actualizado_en, seguridad, seguridad_nivel").in("seguridad_nivel", ["riesgo", "advertencia"]).eq("inactivo", false),
     sb.from("equipos").select("id, empresa_id").eq("origen", "agente").eq("inactivo", false).lt("actualizado_en", hace5),
   ]);
   const pendientes = pend.data || [];
   const vencidos = pendientes.filter((p) => p.fecha_vencimiento && p.fecha_vencimiento <= hoy).length;
-  const enRiesgo = riesgo.data || [];
+  if (typeof cargarExcepcionesSeg === "function") await cargarExcepcionesSeg();
+  const enRiesgo = (riesgo.data || []).filter((r) => r.seguridad_nivel === "riesgo" && (typeof estadoSeguridadEquipo !== "function" || ["riesgo", "sin_reporte"].includes(estadoSeguridadEquipo(r).nivel)));
   const sinReportar = viejos.data || [];
 
   // Aviso principal: lo más urgente primero

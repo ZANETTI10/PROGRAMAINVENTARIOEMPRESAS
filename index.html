@@ -856,8 +856,8 @@ body.ficha-abierta { overflow: hidden; }
 .cal-num { font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 4px; }
 .cal-celda .pill { display: block; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 </style>
-<link rel="stylesheet" href="tema.css?v=202612112236" />
-<script src="tema.js?v=202612112236"></script>
+<link rel="stylesheet" href="tema.css?v=202612112246" />
+<script src="tema.js?v=202612112246"></script>
 </head>
 <body>
 
@@ -1228,8 +1228,15 @@ body.ficha-abierta { overflow: hidden; }
         <h3>Qué hacer ahora</h3>
         <p class="sub" style="margin:-4px 0 12px;">Los problemas agrupados por tipo, con lo que hay que hacer. Empieza por arriba: es lo más urgente.</p>
         <div id="segTareas"></div>
+        <p class="sub seg-ayuda" id="segTareasAyuda" style="display:none;">Si algo se deja así a propósito porque el cliente lo pide (por ejemplo, un programa que no funciona con el firewall), toca <strong>Revisado ✓</strong>: queda anotado quién lo revisó y por qué, y deja de contar como problema hasta que venza.</p>
         <p class="empty-state" id="segTareasEmpty" style="padding:18px 0; display:none;">✅ Ningún equipo necesita atención ahora.</p>
       </div>
+
+      <details class="card seg-historial">
+        <summary><span>Revisado con el cliente <span id="segRevisadosNum"></span></span> <span class="dash-stale-ver">Ver ▾</span></summary>
+        <p class="sub" style="margin:10px 0 6px;">Lo que se dejó así a propósito: quién lo revisó, por qué y quién del cliente lo autorizó. Sirve de auditoría interna y sale en la ficha y el informe del cliente. Al vencer vuelve a aparecer como problema.</p>
+        <div id="segRevisados"></div>
+      </details>
 
       <div class="card">
         <h3>Cómo está cada empresa</h3>
@@ -1244,6 +1251,23 @@ body.ficha-abierta { overflow: hidden; }
         </div>
       </details>
     </section>
+
+    <dialog id="segRevDialog" class="seg-rev-dialog">
+      <h3 style="margin:0 0 4px;">Marcar como revisado</h3>
+      <p id="segRevQue" style="margin:0 0 14px;"></p>
+      <label for="segRevMotivo">¿Por qué se deja así?</label>
+      <textarea id="segRevMotivo" rows="3" maxlength="500" placeholder="Ej.: el software contable no funciona con el firewall prendido; se protege con el firewall del router"></textarea>
+      <label for="segRevAutorizo">¿Quién del cliente lo autorizó? <span class="sub">(opcional)</span></label>
+      <input id="segRevAutorizo" maxlength="120" placeholder="Ej.: Sergio, gerente" />
+      <label for="segRevVence">Revisar de nuevo en</label>
+      <select id="segRevVence"></select>
+      <label class="seg-rev-todo" id="segRevTodoBox"><input type="checkbox" id="segRevTodo" /> <span id="segRevTodoTxt"></span></label>
+      <p id="segRevError" class="seg-rev-error"></p>
+      <div class="seg-rev-botones">
+        <button type="button" class="btn-secondary" id="segRevCancelar">Cancelar</button>
+        <button type="button" class="btn-primary" id="segRevGuardar">Guardar revisión</button>
+      </div>
+    </dialog>
 
     <section class="view" id="view-credenciales">
       <div class="view-head">
@@ -2075,11 +2099,11 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612112236"></script>
-<script src="app.js?v=202612112236"></script>
-<script src="seguridad.js?v=202612112236"></script>
-<script src="finanzas.js?v=202612112236"></script>
-<script src="mispendientes.js?v=202612112236"></script>
-<script src="inicio.js?v=202612112236"></script>
+<script src="config.js?v=202612112246"></script>
+<script src="app.js?v=202612112246"></script>
+<script src="seguridad.js?v=202612112246"></script>
+<script src="finanzas.js?v=202612112246"></script>
+<script src="mispendientes.js?v=202612112246"></script>
+<script src="inicio.js?v=202612112246"></script>
 </body>
 </html>

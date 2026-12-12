@@ -55,6 +55,7 @@ async function entrarApp(session) {
     console.error(error);
   }
   perfil = perfilData || { rol: "tecnico", nombre: session.user.email };
+  window.miUsuarioId = session.user.id;
 
   $("loginWrap").style.display = "none";
   $("appShell").classList.add("visible");
