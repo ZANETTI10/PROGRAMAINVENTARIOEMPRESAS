@@ -30,7 +30,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const SIIGO_USERNAME = Deno.env.get("SIIGO_USERNAME") || "";
 const SIIGO_ACCESS_KEY = Deno.env.get("SIIGO_ACCESS_KEY") || "";
-const SIIGO_PARTNER_ID = Deno.env.get("SIIGO_PARTNER_ID") || "SAGTechHelpdesk";
+const SIIGO_PARTNER_ID = Deno.env.get("SIIGO_PARTNER_ID") || "HelpdeskTISAGTech";
 const SIIGO_API = "https://api.siigo.com";
 
 const ORIGENES = ["https://admin.sagtech.com.co", "https://zanetti10.github.io"];
