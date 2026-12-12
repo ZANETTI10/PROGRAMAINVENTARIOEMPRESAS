@@ -689,6 +689,7 @@ $("ffEmitirMes").addEventListener("click", async () => {
 
 async function finCargarBorradores() {
   await finCargarSiigoEstado();
+  await ffPintarPreparadas();
   if ($("ffNueva").style.display === "block") ffActualizarPreview();
   if ($("ffMes").style.display === "block") ffPintarMes();
 }
@@ -979,4 +980,63 @@ $("cnDialog").addEventListener("click", (e) => {
   if (t) { cnTipoPoner(t.dataset.cnTipo); return; }
   const usar = e.target.closest("#cnUsarExistente");
   if (usar) { $("cnDialog").close(); cnDespuesDeCrear(usar.dataset.id); }
+});
+
+// ============================================================
+// PREPARADAS (por Jarvis o dejadas a medias): facturas sueltas en
+// estado "borrador". Arrow las revisa y las emite con un clic; Jarvis
+// nunca emite.
+// ============================================================
+async function ffPintarPreparadas() {
+  const caja = $("ffPreparadas");
+  const [{ data: bors }, { data: lineas }] = await Promise.all([
+    sb.from("fin_borradores_resumen").select("*").eq("tipo", "suelta").eq("estado", "borrador").order("cliente"),
+    sb.from("fin_borrador_lineas").select("borrador_id, descripcion, cantidad, valor_unitario, fin_borradores!inner(tipo, estado)").eq("fin_borradores.tipo", "suelta").eq("fin_borradores.estado", "borrador"),
+  ]);
+  const lista = bors || [];
+  if (!lista.length) { caja.style.display = "none"; caja.innerHTML = ""; return; }
+  const porB = new Map();
+  (lineas || []).forEach((l) => { if (!porB.has(l.borrador_id)) porB.set(l.borrador_id, []); porB.get(l.borrador_id).push(l); });
+  caja.style.display = "block";
+  caja.innerHTML = `<div class="ff-prep-titulo"><strong>Listas para revisar</strong> <span class="sub">(${lista.length}) · preparadas y sin emitir</span></div>` +
+    lista.map((b) => `<div class="ff-mes-fila ff-prep" data-prep="${finEsc(b.id)}">
+      <span aria-hidden="true">🧾</span>
+      <div><strong>${finEsc(b.cliente)}</strong>
+        ${(porB.get(b.id) || []).map((l) => `<span class="sub">${finEsc(l.descripcion)} · ${finPeso(l.cantidad * l.valor_unitario)}</span>`).join("")}
+        <span class="sub">📧 ${finEsc(b.correo_facturacion || "sin correo")}${b.notas ? ` · ${finEsc(b.notas)}` : ""}</span>
+        ${b.error ? `<span class="sub" style="color:var(--danger);">⚠️ ${finEsc(b.error)}</span>` : ""}
+      </div>
+      <div class="ff-prep-acc"><strong>${finPeso(b.total)}</strong>
+        <button class="btn-primary" type="button" data-prep-emitir="${finEsc(b.id)}" ${finSiigoListo() ? "" : "disabled"}>Emitir</button>
+        <button class="icon-btn danger" type="button" data-prep-descartar="${finEsc(b.id)}">Descartar</button>
+      </div>
+    </div>`).join("");
+}
+
+$("ffPreparadas").addEventListener("click", async (e) => {
+  const em = e.target.closest("[data-prep-emitir]");
+  const de = e.target.closest("[data-prep-descartar]");
+  if (!em && !de) return;
+  const id = (em || de).dataset[em ? "prepEmitir" : "prepDescartar"];
+  if (de) {
+    if (!confirm("¿Descartar esta factura preparada? No se emite nada.")) return;
+    await sb.from("fin_borradores").update({ estado: "descartado" }).eq("id", id).eq("estado", "borrador");
+    toast("Descartada.");
+    return ffPintarPreparadas();
+  }
+  const total = em.closest(".ff-prep").querySelector(".ff-prep-acc strong").textContent;
+  const cliente = em.closest(".ff-prep").querySelector("strong").textContent;
+  if (!confirm(`¿Emitir ya la factura electrónica de ${cliente} por ${total}? Sale a la DIAN y al correo del cliente.`)) return;
+  em.disabled = true; em.textContent = "Emitiendo…";
+  const { error: ea } = await sb.from("fin_borradores").update({ estado: "aprobado", aprobado_en: new Date().toISOString() }).eq("id", id).eq("estado", "borrador");
+  if (ea) { toast("No se pudo aprobar: " + ea.message, true); em.disabled = false; em.textContent = "Emitir"; return; }
+  const r = await ffEmitir(id);
+  if (!r.ok) {
+    await sb.from("fin_borradores").update({ estado: "borrador" }).eq("id", id).eq("estado", "aprobado");
+    toast("No se emitió: " + r.error, true);
+  } else {
+    toast(`Emitida ${r.numero} · DIAN ${r.dian || "en proceso"} · correo ${r.correo}`);
+    if (typeof cargarFinanzas === "function") cargarFinanzas();
+  }
+  ffPintarPreparadas();
 });

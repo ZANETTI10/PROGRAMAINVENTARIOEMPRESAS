@@ -367,3 +367,9 @@ html.tema-cambiando * { transition: background-color 0.25s ease, color 0.25s eas
 .cn-aviso { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cn-aviso.cn-ok { background: var(--ok-soft); }
 .cn-aviso button { width: auto !important; margin: 0 !important; padding: 4px 12px !important; }
+
+/* ---------- Facturas preparadas ---------- */
+#ffPreparadas { margin: 14px 0 4px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.ff-prep-titulo { margin-bottom: 6px; }
+.ff-prep-acc { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ff-prep-acc button { width: auto !important; margin: 0 !important; }
