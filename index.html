@@ -856,8 +856,8 @@ body.ficha-abierta { overflow: hidden; }
 .cal-num { font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 4px; }
 .cal-celda .pill { display: block; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 </style>
-<link rel="stylesheet" href="tema.css?v=202612120043" />
-<script src="tema.js?v=202612120043"></script>
+<link rel="stylesheet" href="tema.css?v=202612120100" />
+<script src="tema.js?v=202612120100"></script>
 </head>
 <body>
 
@@ -1190,10 +1190,26 @@ body.ficha-abierta { overflow: hidden; }
       <div class="card">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
           <h3 style="margin:0;">Equipos registrados</h3>
-          <button class="btn-secondary" style="width:auto; margin-top:0;" id="btnCombinarEquipos" type="button" disabled title="Marca 2 equipos (la casilla de la izquierda) para dejar solo el más reciente">Combinar seleccionados</button>
+          <button class="btn-secondary" style="width:auto; margin-top:0;" id="btnCombinarEquipos" type="button" disabled title="Marca 2 equipos (la casilla) para dejar solo el más reciente">Combinar seleccionados</button>
         </div>
-        <p class="sub" style="margin-top:4px;">Si el agente creó un equipo nuevo en vez de actualizar uno que ya habías cargado a mano (porque el nombre no coincidía), marca los dos con la casilla de la izquierda y dale "Combinar seleccionados": se queda el más reciente de los dos (completado con los datos que le falten, como el código de renting) y se borra el más viejo, sin preguntar nada más.</p>
-        <div class="table-wrap">
+        <div class="inv-barra">
+          <input id="invBuscar" type="search" maxlength="80" placeholder="Buscar por nombre, persona, serial, IP o modelo…" />
+          <div class="inv-filtros" id="invFiltros" role="group" aria-label="Filtrar equipos">
+            <button type="button" data-filtro="activos" class="activo">Activos <span></span></button>
+            <button type="button" data-filtro="atencion">Para revisar <span></span></button>
+            <button type="button" data-filtro="en_linea">En línea <span></span></button>
+            <button type="button" data-filtro="manual">Sin agente <span></span></button>
+            <button type="button" data-filtro="inactivo">Dados de baja <span></span></button>
+          </div>
+          <div class="inv-vista" role="group" aria-label="Forma de ver">
+            <button type="button" data-vista-inv="tarjetas" class="activo" title="Ver en tarjetas">▦ Tarjetas</button>
+            <button type="button" data-vista-inv="tabla" title="Ver en tabla con todas las columnas">☰ Tabla</button>
+          </div>
+        </div>
+        <div id="invDuplicados" class="inv-dup" style="display:none;"></div>
+        <div id="gridEquipos" class="inv-grid"></div>
+        <p class="empty-state" id="invSinCoincidencias" style="display:none;">Ningún equipo coincide con la búsqueda o el filtro.</p>
+        <div class="table-wrap" id="invTablaWrap" style="display:none;">
           <table>
             <thead><tr>
               <th></th><th>Estado</th><th>Fecha</th><th>Tipo</th><th>Nombre de red</th><th>Sitio</th><th>Responsable</th>
@@ -1450,7 +1466,6 @@ body.ficha-abierta { overflow: hidden; }
           <div class="ff-botones">
             <button class="btn-primary ff-grande" id="ffBtnNueva" type="button">🧾 Nueva factura</button>
             <button class="btn-secondary ff-grande" id="ffBtnMes" type="button">📅 Facturar el mes</button>
-            <button class="btn-secondary ff-grande" id="ffBtnCliente" type="button">👤 Cliente nuevo</button>
           </div>
         </div>
         <div id="finSiigoEstado" class="fin-siigo-estado"></div>
@@ -1465,45 +1480,8 @@ body.ficha-abierta { overflow: hidden; }
         </div>
 
         <!-- Nueva factura -->
-        <dialog id="cnDialog" class="seg-rev-dialog cn-dialog">
-          <h3 style="margin:0 0 4px;">Cliente nuevo</h3>
-          <p class="sub" style="margin:0 0 12px;">Escribe el NIT o la cédula: si ya existe en Siigo traigo sus datos solo. Si no, lo creo en Siigo y queda listo para facturar.</p>
-          <label for="cnNit">NIT o cédula <span class="sub">(sin dígito de verificación)</span></label>
-          <div class="ff-cliente-fila"><input id="cnNit" inputmode="numeric" maxlength="15" placeholder="Ej.: 901234567" autocomplete="off" /><button type="button" class="btn-secondary" id="cnBuscar">Buscar</button></div>
-          <div id="cnEstado" class="cn-estado"></div>
-          <div id="cnDatos" style="display:none;">
-            <div class="tema-seg cn-tipo" role="radiogroup" aria-label="Tipo de cliente">
-              <button type="button" data-cn-tipo="empresa" class="activo" role="radio" aria-checked="true">Empresa</button>
-              <button type="button" data-cn-tipo="persona" role="radio" aria-checked="false">Persona</button>
-            </div>
-            <div id="cnBoxEmpresa"><label for="cnRazon">Razón social <span class="sub">(como sale en el RUT)</span></label><input id="cnRazon" maxlength="100" placeholder="Ej.: INVERSIONES EL LAGO S.A.S." /></div>
-            <div id="cnBoxPersona" class="cn-dos" style="display:none;">
-              <div><label for="cnNombres">Nombres</label><input id="cnNombres" maxlength="100" /></div>
-              <div><label for="cnApellidos">Apellidos</label><input id="cnApellidos" maxlength="100" /></div>
-            </div>
-            <label for="cnCorreo">Correo de facturación <span class="sub">(a donde llega la factura)</span></label>
-            <input id="cnCorreo" type="email" maxlength="120" placeholder="facturacion@empresa.com" />
-            <div class="cn-dos">
-              <div><label for="cnTelefono">Celular <span class="sub">(opcional)</span></label><input id="cnTelefono" inputmode="tel" maxlength="10" placeholder="3001234567" /></div>
-              <div><label for="cnCiudad">Ciudad</label><select id="cnCiudad"></select></div>
-            </div>
-            <label for="cnDireccion">Dirección</label>
-            <input id="cnDireccion" maxlength="200" placeholder="Ej.: Km 2 vía Llanogrande, bodega 5" />
-            <label for="cnContacto">¿Con quién hablas para cobrar? <span class="sub">(opcional)</span></label>
-            <input id="cnContacto" maxlength="80" placeholder="Ej.: Gloria Restrepo" />
-            <label class="seg-rev-todo" style="margin-top:14px;"><input type="checkbox" id="cnFijo" /> <span>Tiene contrato mensual fijo (entra solo en "Facturar el mes")</span></label>
-            <div id="cnFijoBox" style="display:none;"><label for="cnValor">Valor mensual</label><input id="cnValor" type="number" min="0" step="10000" inputmode="numeric" placeholder="$ 1.500.000" /></div>
-          </div>
-          <p id="cnError" class="seg-rev-error"></p>
-          <div class="seg-rev-botones">
-            <button type="button" class="btn-secondary" id="cnCancelar">Cancelar</button>
-            <button type="button" class="btn-primary" id="cnGuardar" disabled>Crear cliente</button>
-          </div>
-        </dialog>
-
         <div id="ffNueva" class="ff-panel" style="display:none;">
-          <div class="ff-paso"><label for="ffCliente">1. ¿A quién le facturas?</label>
-            <div class="ff-cliente-fila"><select id="ffCliente"></select><button class="btn-secondary" type="button" id="ffClienteNuevo">+ Cliente nuevo</button></div>
+          <div class="ff-paso"><label for="ffCliente">1. ¿A quién le facturas?</label><select id="ffCliente"></select>
             <div id="ffClienteInfo" class="sub" style="margin-top:6px;"></div></div>
           <div class="ff-paso"><label>2. ¿Qué le cobras?</label>
             <div id="ffLineas"></div>
@@ -2137,11 +2115,11 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612120043"></script>
-<script src="app.js?v=202612120043"></script>
-<script src="seguridad.js?v=202612120043"></script>
-<script src="finanzas.js?v=202612120043"></script>
-<script src="mispendientes.js?v=202612120043"></script>
-<script src="inicio.js?v=202612120043"></script>
+<script src="config.js?v=202612120100"></script>
+<script src="app.js?v=202612120100"></script>
+<script src="seguridad.js?v=202612120100"></script>
+<script src="finanzas.js?v=202612120100"></script>
+<script src="mispendientes.js?v=202612120100"></script>
+<script src="inicio.js?v=202612120100"></script>
 </body>
 </html>

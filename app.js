@@ -968,13 +968,30 @@ $("btnGuardarEquipo").addEventListener("click", async () => {
   registro.renting_fin = registro.es_renting ? ($("eqRentingFin").value || null) : null;
   registro.es_servidor = $("eqEsServidor").checked;
 
-  const { error } = equipoEditandoId
-    ? await sb.from("equipos").update(registro).eq("id", equipoEditandoId)
+  // ¿Ya hay otro equipo con este serial en la empresa? Se pregunta antes de
+  // crear un repetido: lo normal es actualizar el que ya existe.
+  let destinoId = equipoEditandoId;
+  const claveSerial = serialClave(registro.serial);
+  const yaExiste = claveSerial && equiposInvCache.find((r) => r.id !== equipoEditandoId && serialClave(r.serial) === claveSerial);
+  if (yaExiste) {
+    const nombreExiste = yaExiste.nombre_red || yaExiste.responsable || "otro equipo";
+    if (equipoEditandoId) {
+      if (!confirm(`El serial ${registro.serial} ya lo tiene "${nombreExiste}". Si guardas así quedan dos equipos con el mismo serial (luego puedes unirlos). ¿Guardar de todas formas?`)) return;
+    } else {
+      if (!confirm(`Ya existe un equipo con el serial ${registro.serial}: "${nombreExiste}".\n\nAceptar = actualizar ese equipo con estos datos (no se crea otro).\nCancelar = no guardar.`)) return;
+      destinoId = yaExiste.id;
+      // Solo se escriben los campos que se llenaron, para no borrar lo que ya tenía.
+      Object.keys(registro).forEach((k) => { if (registro[k] === "" || registro[k] === null || registro[k] === false) delete registro[k]; });
+    }
+  }
+
+  const { error } = destinoId
+    ? await sb.from("equipos").update(registro).eq("id", destinoId)
     : await sb.from("equipos").insert(registro);
 
   if (error) { $("equipoError").textContent = "Error al guardar: " + error.message; return; }
 
-  toast(equipoEditandoId ? "Equipo actualizado." : "Equipo guardado.");
+  toast(destinoId ? "Equipo actualizado." : "Equipo guardado.");
   cancelarEdicionEquipo();
   await cargarEquipos();
   await cargarEmpresas();
@@ -1076,10 +1093,77 @@ function pintarResumenInventario(data) {
   el.style.display = "grid";
 }
 
+// ------------------------------------------------------------
+// Lista de equipos: se carga una vez y se pinta en tarjetas (por defecto)
+// o en la tabla completa, con buscador y filtros por estado. Así se ve
+// rápido qué equipo es de quién y cuál hay que revisar, sin tener que
+// recorrer una tabla de 20 columnas hacia el lado.
+// ------------------------------------------------------------
+let equiposInvCache = [];
+let filtroInv = "activos";
+let vistaInv = (() => { try { return localStorage.getItem("hd-vista-inventario") || "tarjetas"; } catch (e) { return "tarjetas"; } })();
+
+// Seriales que traen algunos equipos armados o que se escriben a mano
+// cuando no hay serial: no sirven para saber si dos equipos son el mismo.
+const SERIAL_GENERICO = /^(to be filled by o\.?e\.?m\.?|default string|system serial number|chassis serial number|not specified|not applicable|none|n\/?a|n\/?t|no aplica|no tiene|sin serial|0+|1234567890?|x+|-+)$/i;
+function serialClave(v) {
+  const t = String(v || "").trim().replace(/\s+/g, " ");
+  if (t.length < 4 || SERIAL_GENERICO.test(t)) return null;
+  return t.toUpperCase();
+}
+const ultimaVezEquipo = (r) => new Date(r.actualizado_en || r.created_at || 0).getTime();
+
+// Grupos de equipos con el mismo serial dentro de la empresa. El que se
+// queda es el que esté activo y haya reportado más recientemente.
+function gruposRepetidos(lista) {
+  const porSerial = new Map();
+  (lista || []).forEach((r) => {
+    const k = serialClave(r.serial);
+    if (!k) return;
+    if (!porSerial.has(k)) porSerial.set(k, []);
+    porSerial.get(k).push(r);
+  });
+  return [...porSerial.entries()].filter(([, g]) => g.length > 1).map(([serial, g]) => {
+    const orden = [...g].sort((a, b) => (Number(!!a.inactivo) - Number(!!b.inactivo)) || (ultimaVezEquipo(b) - ultimaVezEquipo(a)));
+    return { serial, queda: orden[0], salen: orden.slice(1) };
+  });
+}
+
+function iconoEquipo(r) {
+  const t = String(r.tipo_equipo || "").toLowerCase();
+  if (r.es_servidor || /servidor|server/.test(t)) return "🗄️";
+  if (/impres/.test(t)) return "🖨️";
+  if (/router|switch|red|access|antena/.test(t)) return "📡";
+  if (/port[aá]til|laptop|notebook/.test(t)) return "💻";
+  if (/celular|tel[eé]fono|tablet/.test(t)) return "📱";
+  return "🖥️";
+}
+
+function coincideBusquedaInv(r, q) {
+  if (!q) return true;
+  const texto = [r.nombre_red, r.responsable, r.serial, r.ip_local, r.referencia, r.sitio, r.usuario_sesion, r.procesador, r.tipo_equipo, r.codigo_renting, r.comentarios]
+    .filter(Boolean).join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return q.split(/\s+/).every((p) => texto.includes(p));
+}
+function pasaFiltroInv(r, filtro) {
+  const e = estadoEquipoInventario(r);
+  if (filtro === "inactivo") return e === "inactivo";
+  if (e === "inactivo") return false;
+  if (filtro === "atencion") return e === "critico" || e === "advertencia";
+  if (filtro === "en_linea") return e === "en_linea";
+  if (filtro === "manual") return e === "manual";
+  return true; // activos
+}
+const PESO_ESTADO_INV = { critico: 0, advertencia: 1, en_linea: 2, manual: 3, inactivo: 4 };
+
 async function cargarEquipos() {
-  const tbody = $("tablaEquipos");
-  tbody.innerHTML = "";
-  if (!empresaInvActual) { $("equiposEmpty").style.display = "block"; $("equiposEmpty").textContent = "Selecciona una empresa arriba."; $("inventarioResumen").style.display = "none"; return; }
+  if (!empresaInvActual) {
+    equiposInvCache = [];
+    $("tablaEquipos").innerHTML = ""; $("gridEquipos").innerHTML = "";
+    $("invDuplicados").style.display = "none"; $("invSinCoincidencias").style.display = "none";
+    $("equiposEmpty").style.display = "block"; $("equiposEmpty").textContent = "Selecciona una empresa arriba."; $("inventarioResumen").style.display = "none";
+    return;
+  }
 
   const { data, error } = await sb
     .from("equipos").select("*")
@@ -1088,21 +1172,70 @@ async function cargarEquipos() {
 
   if (error) { toast("Error al cargar equipos: " + error.message, true); $("inventarioResumen").style.display = "none"; return; }
 
-  $("equiposEmpty").style.display = (data && data.length) ? "none" : "block";
+  equiposInvCache = data || [];
+  $("equiposEmpty").style.display = equiposInvCache.length ? "none" : "block";
   $("equiposEmpty").textContent = "Sin equipos para esta empresa todavía.";
-  pintarResumenInventario(data);
+  pintarResumenInventario(equiposInvCache);
 
   // Los ids marcados para combinar que ya no existen en esta carga (se
   // borraron, o se cambio de empresa) no deben seguir contando.
-  const idsEnEstaTabla = new Set((data || []).map((r) => r.id));
+  const idsEnEstaTabla = new Set(equiposInvCache.map((r) => r.id));
   Array.from(equiposSeleccionadosCombinar).forEach((id) => { if (!idsEnEstaTabla.has(id)) equiposSeleccionadosCombinar.delete(id); });
 
-  (data || []).forEach((r) => {
-    const tr = document.createElement("tr");
-    const marcado = equiposSeleccionadosCombinar.has(r.id);
-    tr.innerHTML = `
-      <td><input type="checkbox" class="chk-combinar-equipo" data-id="${r.id}" ${marcado ? "checked" : ""} title="Marcar para combinar con otro equipo" /></td>
-      <td>${estadoAgenteEquipoHtml(r)}</td>
+  pintarDuplicadosInv();
+  pintarEquiposInv();
+}
+
+function pintarEquiposInv() {
+  const q = ($("invBuscar").value || "").trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  // Cuántos hay en cada filtro (con la búsqueda aplicada)
+  const buscados = equiposInvCache.filter((r) => coincideBusquedaInv(r, q));
+  document.querySelectorAll("#invFiltros [data-filtro]").forEach((b) => {
+    b.classList.toggle("activo", b.dataset.filtro === filtroInv);
+    b.querySelector("span").textContent = buscados.filter((r) => pasaFiltroInv(r, b.dataset.filtro)).length;
+  });
+  document.querySelectorAll("[data-vista-inv]").forEach((b) => b.classList.toggle("activo", b.dataset.vistaInv === vistaInv));
+
+  const repetidos = new Set(gruposRepetidos(equiposInvCache).flatMap((g) => [g.queda.id, ...g.salen.map((x) => x.id)]));
+  const lista = buscados.filter((r) => pasaFiltroInv(r, filtroInv))
+    .sort((a, b) => (PESO_ESTADO_INV[estadoEquipoInventario(a)] - PESO_ESTADO_INV[estadoEquipoInventario(b)])
+      || String(a.nombre_red || a.responsable || "").localeCompare(String(b.nombre_red || b.responsable || ""), "es"));
+
+  $("invSinCoincidencias").style.display = equiposInvCache.length && !lista.length ? "block" : "none";
+  $("gridEquipos").style.display = vistaInv === "tarjetas" ? "" : "none";
+  $("invTablaWrap").style.display = vistaInv === "tabla" ? "" : "none";
+
+  const acciones = (r) => `
+        <button class="icon-btn" type="button" data-detalle-equipo="${r.id}">Detalle</button>
+        <button class="icon-btn" type="button" data-editar-equipo="${r.id}">Editar</button>
+        ${perfil.rol === "admin" ? `<button class="icon-btn danger" type="button" data-borrar-equipo="${r.id}">Borrar</button>` : ""}`;
+  const chk = (r) => `<input type="checkbox" class="chk-combinar-equipo" data-id="${r.id}" ${equiposSeleccionadosCombinar.has(r.id) ? "checked" : ""} title="Marcar para combinar con otro equipo" />`;
+
+  if (vistaInv === "tarjetas") {
+    const dato = (t, v, mono) => (v ? `<dt>${t}</dt><dd${mono ? ' class="mono"' : ""} title="${escapeAttr(v)}">${escapeHtml(v)}</dd>` : "");
+    $("gridEquipos").innerHTML = lista.map((r) => {
+      const ram = [r.memoria_ram, r.tipo_memoria].filter(Boolean).join(" ");
+      const disco = [r.disco_duro, r.tipo_disco].filter(Boolean).join(" ");
+      return `<article class="eq-card e-${estadoEquipoInventario(r)}${repetidos.has(r.id) ? " e-repetido" : ""}">
+        <div class="eq-card-head">
+          <div class="eq-card-icono" aria-hidden="true">${iconoEquipo(r)}</div>
+          <div class="eq-card-titulo"><b>${escapeHtml(r.nombre_red || r.serial || "Equipo sin nombre")}</b><small>${escapeHtml(r.responsable || r.usuario_sesion || "Sin responsable")}${r.sitio ? " · " + escapeHtml(r.sitio) : ""}</small></div>
+          ${chk(r)}
+        </div>
+        <div class="eq-card-estado">${estadoAgenteEquipoHtml(r)}${repetidos.has(r.id) ? ' <span class="pill pill-warn">Serial repetido</span>' : ""}${r.es_renting ? ` <span class="pill">${r.codigo_renting ? escapeHtml(r.codigo_renting) : "Renting"}</span>` : ""}</div>
+        <dl class="eq-card-datos">
+          ${dato("Tipo", r.tipo_equipo)}${dato("Modelo", r.referencia)}${dato("Serial", r.serial, true)}
+          ${dato("Procesador", r.procesador)}${dato("RAM", ram)}${dato("Disco", disco)}${dato("IP", r.ip_local, true)}
+        </dl>
+        <div class="eq-card-acciones">${acciones(r)}</div>
+      </article>`;
+    }).join("");
+    $("tablaEquipos").innerHTML = "";
+  } else {
+    $("gridEquipos").innerHTML = "";
+    $("tablaEquipos").innerHTML = lista.map((r) => `<tr>
+      <td>${chk(r)}</td>
+      <td>${estadoAgenteEquipoHtml(r)}${repetidos.has(r.id) ? ' <span class="pill pill-warn">Serial repetido</span>' : ""}</td>
       <td>${fmtFecha(r.created_at)}</td><td>${escapeHtml(r.tipo_equipo)}</td>
       <td>${escapeHtml(r.nombre_red)}</td><td>${escapeHtml(r.sitio)}</td>
       <td>${escapeHtml(r.responsable)}</td><td>${escapeHtml(r.referencia)}</td>
@@ -1112,62 +1245,116 @@ async function cargarEquipos() {
       <td>${escapeHtml(r.licencia_so)}</td><td>${escapeHtml(r.tipo_licencia)}</td>
       <td>${r.es_renting ? `<span class="pill">${r.codigo_renting ? escapeHtml(r.codigo_renting) : "Renting"}</span>` : ""}</td>
       <td>${escapeHtml(r.comentarios)}</td><td>${escapeHtml(r.registrado_por)}</td>
-      <td class="actions-cell">
-        <button class="icon-btn" data-detalle-equipo="${r.id}">Detalle</button>
-        <button class="icon-btn" data-editar-equipo="${r.id}">Editar</button>
-        ${perfil.rol === "admin" ? `<button class="icon-btn danger" data-borrar-equipo="${r.id}">Borrar</button>` : ""}
-      </td>`;
-    tbody.appendChild(tr);
-    tr.dataset.equipoJson = JSON.stringify(r);
-  });
-
-  tbody.querySelectorAll("[data-detalle-equipo]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const r = JSON.parse(b.closest("tr").dataset.equipoJson);
-      abrirDetalleEquipo(r);
-    });
-  });
-
-  tbody.querySelectorAll(".chk-combinar-equipo").forEach((chk) => {
-    chk.addEventListener("change", () => {
-      if (chk.checked) equiposSeleccionadosCombinar.add(chk.dataset.id);
-      else equiposSeleccionadosCombinar.delete(chk.dataset.id);
-      actualizarBotonCombinarEquipos();
-    });
-  });
+      <td class="actions-cell">${acciones(r)}</td></tr>`).join("");
+  }
   actualizarBotonCombinarEquipos();
+}
 
-  tbody.querySelectorAll("[data-editar-equipo]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const r = JSON.parse(b.closest("tr").dataset.equipoJson);
-      equipoEditandoId = r.id;
-      CAMPOS_EQUIPO.forEach(([campo, id]) => { $(id).value = r[CAMPOS_EQUIPO_DB[campo]] || ""; });
-      $("eqEsRenting").checked = !!r.es_renting;
-      $("eqEsServidor").checked = !!r.es_servidor;
-      $("eqCodigoRenting").value = r.codigo_renting || "";
-      $("eqRentingProveedor").value = r.renting_proveedor || "";
-      $("eqRentingInicio").value = r.renting_inicio || "";
-      $("eqRentingFin").value = r.renting_fin || "";
-      actualizarVisibilidadCamposRenting();
-      $("equipoFormTitulo").textContent = "✏️ Editar equipo";
-      $("equipoFormBox").open = true;
-      $("btnGuardarEquipo").textContent = "Guardar cambios";
-      $("btnCancelarEdicionEquipo").style.display = "inline-block";
-      $("equipoError").textContent = "";
-      $("equipoFormTitulo").scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  });
+const equipoInvPorId = (id) => equiposInvCache.find((x) => x.id === id);
 
-  document.querySelectorAll("[data-borrar-equipo]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      if (!confirm("¿Borrar este equipo del inventario?")) return;
+function editarEquipoInv(r) {
+  equipoEditandoId = r.id;
+  CAMPOS_EQUIPO.forEach(([campo, id]) => { $(id).value = r[CAMPOS_EQUIPO_DB[campo]] || ""; });
+  $("eqEsRenting").checked = !!r.es_renting;
+  $("eqEsServidor").checked = !!r.es_servidor;
+  $("eqCodigoRenting").value = r.codigo_renting || "";
+  $("eqRentingProveedor").value = r.renting_proveedor || "";
+  $("eqRentingInicio").value = r.renting_inicio || "";
+  $("eqRentingFin").value = r.renting_fin || "";
+  actualizarVisibilidadCamposRenting();
+  $("equipoFormTitulo").textContent = "✏️ Editar equipo";
+  $("equipoFormBox").open = true;
+  $("btnGuardarEquipo").textContent = "Guardar cambios";
+  $("btnCancelarEdicionEquipo").style.display = "inline-block";
+  $("equipoError").textContent = "";
+  $("equipoFormTitulo").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Un solo manejador para tarjetas y tabla (los botones se vuelven a pintar
+// con cada búsqueda o filtro).
+["gridEquipos", "tablaEquipos"].forEach((idCont) => {
+  $(idCont).addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.detalleEquipo) { const r = equipoInvPorId(b.dataset.detalleEquipo); if (r) abrirDetalleEquipo(r); return; }
+    if (b.dataset.editarEquipo) { const r = equipoInvPorId(b.dataset.editarEquipo); if (r) editarEquipoInv(r); return; }
+    if (b.dataset.borrarEquipo) {
+      const r = equipoInvPorId(b.dataset.borrarEquipo);
+      if (!confirm(`¿Borrar "${(r && (r.nombre_red || r.serial)) || "este equipo"}" del inventario?`)) return;
       const { error } = await sb.from("equipos").delete().eq("id", b.dataset.borrarEquipo);
       if (error) { toast("Error al borrar: " + error.message, true); return; }
       if (equipoEditandoId === b.dataset.borrarEquipo) cancelarEdicionEquipo();
       await cargarEquipos();
       await cargarEmpresas();
-    });
+    }
   });
+  $(idCont).addEventListener("change", (ev) => {
+    const c = ev.target.closest(".chk-combinar-equipo");
+    if (!c) return;
+    if (c.checked) equiposSeleccionadosCombinar.add(c.dataset.id);
+    else equiposSeleccionadosCombinar.delete(c.dataset.id);
+    actualizarBotonCombinarEquipos();
+  });
+});
+$("invBuscar").addEventListener("input", pintarEquiposInv);
+document.querySelectorAll("#invFiltros [data-filtro]").forEach((b) => b.addEventListener("click", () => { filtroInv = b.dataset.filtro; pintarEquiposInv(); }));
+document.querySelectorAll("[data-vista-inv]").forEach((b) => b.addEventListener("click", () => {
+  vistaInv = b.dataset.vistaInv;
+  try { localStorage.setItem("hd-vista-inventario", vistaInv); } catch (e) { /* sin almacenamiento */ }
+  pintarEquiposInv();
+}));
+
+// ------------------------------------------------------------
+// Equipos repetidos (mismo serial): se avisa arriba de la lista y, antes
+// de unirlos, se muestra cuál se queda (el activo que reportó más
+// reciente) y cuáles se borran. Al unir, el que se queda se completa con
+// los datos que le falten y recibe los reportes, pendientes e historial
+// de los repetidos (función unir_equipos en la base de datos).
+// ------------------------------------------------------------
+function pintarDuplicadosInv() {
+  const cont = $("invDuplicados");
+  const grupos = gruposRepetidos(equiposInvCache);
+  if (!grupos.length) { cont.style.display = "none"; cont.innerHTML = ""; return; }
+  const sobran = grupos.reduce((s, g) => s + g.salen.length, 0);
+  const desc = (r) => `${escapeHtml(r.nombre_red || "(sin nombre)")} · ${escapeHtml(r.responsable || "sin responsable")} · ${r.origen === "agente" ? "último reporte " + escapeHtml(formatearHaceTiempo(r.actualizado_en)) : "cargado a mano " + escapeHtml(fmtFecha(r.created_at))}${r.inactivo ? " · dado de baja" : ""}`;
+  const esAdmin = perfil.rol === "admin";
+  cont.innerHTML = `
+    <div class="inv-dup-head">
+      <span><b>⚠️ ${sobran === 1 ? "Hay 1 equipo repetido" : `Hay ${sobran} equipos repetidos`}</b> (mismo serial). ${esAdmin ? "Revisa y une: se queda el más actual." : "Un administrador puede unirlos."}</span>
+      ${esAdmin ? `<div style="display:flex; gap:8px;"><button class="btn-secondary" style="width:auto; margin:0;" type="button" id="btnVerRepetidos">Revisar</button><button class="btn-primary" style="width:auto; margin:0;" type="button" id="btnUnirTodosRepetidos">Unir todos</button></div>` : ""}
+    </div>
+    <div id="invDupLista" style="display:none;">
+      ${grupos.map((g, i) => `<div class="inv-dup-grupo">
+        <h5>Serial ${escapeHtml(g.serial)}</h5>
+        <ul><li class="queda">${desc(g.queda)}</li>${g.salen.map((r) => `<li class="sale">${desc(r)}</li>`).join("")}</ul>
+        ${esAdmin ? `<button class="btn-secondary" style="width:auto; margin:0;" type="button" data-unir-grupo="${i}">Unir este</button>` : ""}
+      </div>`).join("")}
+    </div>`;
+  cont.style.display = "block";
+  if (!esAdmin) return;
+  $("btnVerRepetidos").addEventListener("click", () => {
+    const l = $("invDupLista"); const abrir = l.style.display === "none";
+    l.style.display = abrir ? "block" : "none"; $("btnVerRepetidos").textContent = abrir ? "Ocultar" : "Revisar";
+  });
+  cont.querySelectorAll("[data-unir-grupo]").forEach((b) => b.addEventListener("click", () => unirGruposRepetidos([grupos[+b.dataset.unirGrupo]])));
+  $("btnUnirTodosRepetidos").addEventListener("click", () => unirGruposRepetidos(grupos));
+}
+
+async function unirGruposRepetidos(grupos) {
+  const sobran = grupos.reduce((s, g) => s + g.salen.length, 0);
+  const lineas = grupos.map((g) => `• ${g.serial}: se queda "${g.queda.nombre_red || g.queda.responsable || "equipo"}" y se borra${g.salen.length > 1 ? "n" : ""} ${g.salen.length}`).join("\n");
+  if (!confirm(`Se van a unir los equipos repetidos:\n\n${lineas}\n\nEl que se queda conserva sus datos, se completa con lo que le falte y recibe los reportes e historial de los otros. Se borra${sobran > 1 ? "n" : ""} ${sobran} registro${sobran > 1 ? "s" : ""}. ¿Continuar?`)) return;
+  let borrados = 0;
+  for (const g of grupos) {
+    const { data, error } = await sb.rpc("unir_equipos", { p_principal: g.queda.id, p_otros: g.salen.map((r) => r.id) });
+    if (error) { toast("Error al unir " + g.serial + ": " + error.message, true); break; }
+    borrados += data || 0;
+  }
+  if (borrados) toast(`Listo: se unieron los repetidos y se borraron ${borrados} registro${borrados > 1 ? "s" : ""} viejo${borrados > 1 ? "s" : ""}.`);
+  equiposSeleccionadosCombinar.clear();
+  cancelarEdicionEquipo();
+  await cargarEquipos();
+  await cargarEmpresas();
 }
 
 // ------------------------------------------------------------
@@ -1195,9 +1382,8 @@ function resumenEquipoParaElegir(r) {
 $("btnCombinarEquipos").addEventListener("click", async () => {
   if (equiposSeleccionadosCombinar.size !== 2) return;
   const [idA, idB] = Array.from(equiposSeleccionadosCombinar);
-  const filas = Array.from(document.querySelectorAll("#tablaEquipos tr")).map((tr) => JSON.parse(tr.dataset.equipoJson));
-  const rA = filas.find((r) => r.id === idA);
-  const rB = filas.find((r) => r.id === idB);
+  const rA = equipoInvPorId(idA);
+  const rB = equipoInvPorId(idB);
   if (!rA || !rB) { toast("No se encontraron los dos equipos marcados, recarga e intenta de nuevo.", true); return; }
 
   // Se queda automáticamente el más reciente de los dos (sin preguntar
