@@ -106,7 +106,9 @@ Actualizar-ArchivoSiCambio $preguntarUrl $preguntarPath "preguntar-responsable.p
 # hace una sola vez por equipo -- los equipos instalados antes de que
 # existiera esto lo reciben aqui, sin tener que reinstalar nada. ----
 $permisosMarcador = Join-Path $dir "permisos_responsable_ok.txt"
-if (-not (Test-Path $permisosMarcador)) {
+$carpetaYaCerrada = $true
+try { $carpetaYaCerrada = (Get-Acl -Path $dir -ErrorAction Stop).AreAccessRulesProtected } catch {}
+if (-not (Test-Path $permisosMarcador) -and -not $carpetaYaCerrada) {
   try {
     icacls "$dir" /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null
     Set-Content -Path $permisosMarcador -Value (Get-Date -Format "yyyy-MM-dd") -Encoding ascii
@@ -393,6 +395,29 @@ function Revisar-Impresora($ip) {
   try { return [bool](Test-Connection -ComputerName $ip -Count 1 -Quiet -ErrorAction SilentlyContinue) } catch { return $false }
 }
 
+# Hay ya un usuario "Admin" en este equipo? $null = no se sabe (y
+# entonces la app no pide crear nada).
+function Obtener-EstadoAdmin {
+  $e = @{ existe = $null; dominio = $null }
+  try {
+    $rol = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop).DomainRole
+    if ($null -ne $rol) { $e.dominio = ([int]$rol -ge 4) }
+    if ($e.dominio -eq $false -and (Get-Command Get-LocalUser -ErrorAction SilentlyContinue)) {
+      $e.existe = [bool](Get-LocalUser -ErrorAction Stop | Where-Object { $_.Name -eq "Admin" })
+    }
+  } catch {}
+  return $e
+}
+
+# Baja un script de apoyo y lo deja listo para correr desde memoria (no
+# queda en el disco, donde alguien podria cambiarlo antes de ejecutarlo).
+function Bajar-Script($archivo) {
+  $c = (Invoke-WebRequest -Uri "https://zanetti10.github.io/PROGRAMAINVENTARIOEMPRESAS/agente/$archivo" -UseBasicParsing -TimeoutSec 20).Content
+  if ($c -is [byte[]]) { $c = [System.Text.Encoding]::UTF8.GetString($c) }
+  if (-not $c -or -not $c.Trim()) { throw "No llego $archivo" }
+  return [scriptblock]::Create($c.TrimStart([char]0xFEFF))
+}
+
 function Revisar-RouterSinIpPublica($host_, $puerto) {
   try {
     $prueba = Test-NetConnection -ComputerName $host_ -Port ([int]$puerto) -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
@@ -402,11 +427,14 @@ function Revisar-RouterSinIpPublica($host_, $puerto) {
 
 $resp = $null
 try {
+  $estadoAdmin = Obtener-EstadoAdmin
   $bodyConsulta = @{
     token      = $token
     serial     = Obtener-Serial
     nombre_red = $env:COMPUTERNAME
     modo       = "consultar"
+    admin_existe = $estadoAdmin.existe
+    es_dominio   = $estadoAdmin.dominio
   } | ConvertTo-Json
 
   $resp = Invoke-RestMethod -Uri $urlBase -Method Post -Headers $headers -Body $bodyConsulta -TimeoutSec 20
@@ -481,6 +509,35 @@ try {
   }
 } catch {
   Log "ERROR sondeando/ejecutando comandos: $($_.Exception.Message)"
+}
+
+# ---- Cerrar la carpeta del agente y crear el usuario Admin: solo cuando
+# la app lo pide para esta empresa (se prende por etapas). Cualquier
+# error aqui se anota y no frena nada de lo demas. ----
+$carpetaCerrada = $false
+if ($resp -and $resp.proteger_carpeta -eq $true) {
+  try {
+    $carpetaCerrada = ((& (Bajar-Script "proteger.ps1") -Carpeta $dir | Select-Object -Last 1) -eq $true)
+    if (-not $carpetaCerrada) { Log "No se pudo cerrar la carpeta del agente; se intenta en la proxima pasada." }
+  } catch { Log "ERROR cerrando la carpeta del agente: $($_.Exception.Message)" }
+  try {
+    if ($resp.carpeta_reportada -ne $carpetaCerrada) {
+      $b = @{ token = $token; serial = (Obtener-Serial); nombre_red = $env:COMPUTERNAME; modo = "carpeta"; protegida = $carpetaCerrada } | ConvertTo-Json
+      Invoke-RestMethod -Uri $urlBase -Method Post -Headers $headers -Body ([System.Text.Encoding]::UTF8.GetBytes($b)) -TimeoutSec 20 | Out-Null
+    }
+  } catch {}
+}
+# Sin la carpeta cerrada no se crea ningun administrador.
+if ($carpetaCerrada -and $resp.crear_admin -eq $true) {
+  try {
+    $enviarAdmin = {
+      param($datos)
+      $datos.token = $token; $datos.modo = "admin_local"; $datos.serial = (Obtener-Serial); $datos.nombre_red = $env:COMPUTERNAME
+      Invoke-RestMethod -Uri $urlBase -Method Post -Headers $headers -Body ([System.Text.Encoding]::UTF8.GetBytes(($datos | ConvertTo-Json))) -TimeoutSec 20
+    }
+    $textoAdmin = & (Bajar-Script "admin-local.ps1") -Enviar $enviarAdmin | Select-Object -Last 1
+    Log "Usuario de soporte: $textoAdmin"
+  } catch { Log "ERROR creando el usuario de soporte: $($_.Exception.Message)" }
 }
 
 # ---- Vigilancia de seguridad: si cambio algo desde la pasada anterior

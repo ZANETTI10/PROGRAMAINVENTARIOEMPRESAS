@@ -1401,7 +1401,8 @@ $("btnCombinarEquipos").addEventListener("click", async () => {
     ...Object.values(CAMPOS_EQUIPO_DB),
     "es_renting", "codigo_renting", "renting_proveedor", "renting_inicio", "renting_fin",
     "ip_local", "usuario_sesion", "ultimo_reinicio", "windows_activado", "antivirus_estado",
-  ]; // ya incluye usuario_admin/password_admin via CAMPOS_EQUIPO_DB
+    "password_admin_cifrada", "admin_estado", "admin_en",
+  ]; // usuario_admin viene en CAMPOS_EQUIPO_DB; la clave se copia ya cifrada
   const cambios = {};
   CAMPOS_COMBINABLES.forEach((col) => {
     const vacioEnPrincipal = principal[col] === null || principal[col] === undefined || principal[col] === "" || principal[col] === false;
@@ -1495,9 +1496,15 @@ function construirDetalleEquipoHtml(r) {
       </div>
     </div>`;
 
-  const seccionAcceso = (r.usuario_admin || r.password_admin_cifrada) ? `
+  const notaAdmin = {
+    ya_existia: "Este equipo ya tenía un usuario Admin: no se tocó. Si sabes la clave, escríbela en Editar.",
+    dominio: "Es un controlador de dominio: ahí no se crea el usuario Admin.",
+    error: "No se pudo crear el usuario Admin" + (r.admin_detalle ? ": " + r.admin_detalle : "") + ". Se intenta otra vez mañana.",
+  }[r.admin_estado] || "";
+  const seccionAcceso = (r.usuario_admin || r.password_admin_cifrada || notaAdmin) ? `
     <div class="equipo-detalle-seccion">
       <h4>Acceso (administrador local)</h4>
+      ${notaAdmin ? `<p class="sub">${escapeHtml(notaAdmin)}</p>` : ""}
       <div class="equipo-detalle-grid">
         ${datoHtml("Usuario", r.usuario_admin)}
         <div class="dato pw-cell">

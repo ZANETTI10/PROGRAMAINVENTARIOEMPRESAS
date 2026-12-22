@@ -34,12 +34,19 @@
 // "Respuesta automática" para que se vea en la app igual que una
 // acción mandada a mano.
 //
+// Usuario "Admin" y carpeta del agente: "consultar" también dice si este
+// equipo debe cerrar su carpeta (empresas.agente_proteger) y crear el
+// usuario administrador de soporte (empresas.admin_auto). La clave la
+// inventa cada equipo, llega con modo "admin_local" y la base la guarda
+// cifrada. Lo que se haya digitado a mano en la app nunca se pisa.
+//
 // La app (con sesión de usuario, sb.from("equipos_comandos").insert)
 // es quien crea las filas "pendiente" directamente — esta función
 // es solo lo que usa el agente para consultarlas y marcarlas.
 // ============================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { CAMPOS_EQUIPO, decidirAdmin, type Equipo, guardarAdmin, serialReal } from "./admin.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -127,6 +134,20 @@ Deno.serve(async (req) => {
       return json({ ok: true, anotado: true });
     }
 
+    if (modo === "carpeta") {
+      const eq = await buscarEquipo(admin, empresaId, body);
+      if (eq) await admin.from("equipos").update({ carpeta_protegida: body.protegida === true }).eq("id", eq.id);
+      return json({ ok: true });
+    }
+
+    if (modo === "admin_local") {
+      const eq = await buscarEquipo(admin, empresaId, body);
+      const { data: emp } = await admin.from("empresas").select("admin_auto").eq("id", empresaId).maybeSingle();
+      if (!eq || emp?.admin_auto !== true) return json({ guardado: false });
+      const r = await guardarAdmin(admin, eq, body);
+      return json(r.cuerpo, r.estado);
+    }
+
     if (modo === "estado_red") {
       // El agente reporta lo que vio en SU red local: impresoras (ping)
       // y routers sin IP pública (conexión al puerto de la API). Se
@@ -167,7 +188,7 @@ Deno.serve(async (req) => {
     const [{ data: impresoras }, { data: mikrotikAgente }, { data: empresaFila }] = await Promise.all([
       admin.from("impresoras").select("id, ip_local").eq("empresa_id", empresaId),
       admin.from("mikrotik_routers").select("id, host, puerto").eq("empresa_id", empresaId).eq("via_agente", true),
-      admin.from("empresas").select("seguridad_auto").eq("id", empresaId).maybeSingle(),
+      admin.from("empresas").select("seguridad_auto, agente_proteger, admin_auto").eq("id", empresaId).maybeSingle(),
     ]);
 
     const respuestaBase = {
@@ -190,6 +211,14 @@ Deno.serve(async (req) => {
 
     if (!equipo) return json({ ...respuestaBase, comando: null });
 
+    // deno-lint-ignore no-explicit-any
+    const emp = (empresaFila || {}) as any;
+    const extra = {
+      proteger_carpeta: emp.agente_proteger === true,
+      carpeta_reportada: equipo.carpeta_protegida,
+      crear_admin: emp.admin_auto === true ? await decidirAdmin(admin, equipo, body) : false,
+    };
+
     const { data: pendiente, error: errPendiente } = await admin
       .from("equipos_comandos")
       .select("id, accion, script_contenido")
@@ -201,7 +230,7 @@ Deno.serve(async (req) => {
 
     if (errPendiente) return json({ error: errPendiente.message }, 400);
 
-    return json({ ...respuestaBase, comando: pendiente || null });
+    return json({ ...respuestaBase, ...extra, comando: pendiente || null });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }
@@ -210,15 +239,17 @@ Deno.serve(async (req) => {
 // Encuentra el equipo que está hablando: primero por serial y, si no
 // tiene, por nombre de red -- siempre dentro de la empresa del token.
 // deno-lint-ignore no-explicit-any
-async function buscarEquipo(admin: any, empresaId: string, body: any): Promise<{ id: string } | null> {
-  const serial = body.serial ? String(body.serial).trim() : "";
+async function buscarEquipo(admin: any, empresaId: string, body: any): Promise<Equipo | null> {
+  // Un serial genérico ("Default string"...) lo comparten varios equipos:
+  // ahí solo sirve el nombre de red.
+  const serial = serialReal(body.serial);
   const nombreRed = body.nombre_red ? String(body.nombre_red).trim() : "";
   if (serial) {
-    const { data } = await admin.from("equipos").select("id").eq("empresa_id", empresaId).eq("serial", serial).maybeSingle();
+    const { data } = await admin.from("equipos").select(CAMPOS_EQUIPO).eq("empresa_id", empresaId).eq("serial", serial).maybeSingle();
     if (data) return data;
   }
   if (nombreRed) {
-    const { data } = await admin.from("equipos").select("id").eq("empresa_id", empresaId).eq("nombre_red", nombreRed).maybeSingle();
+    const { data } = await admin.from("equipos").select(CAMPOS_EQUIPO).eq("empresa_id", empresaId).eq("nombre_red", nombreRed).maybeSingle();
     if (data) return data;
   }
   return null;

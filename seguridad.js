@@ -404,6 +404,8 @@ function pintarEmpresasSeguridad() {
         <span class="se-acc">
           <label class="sub" style="display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; cursor:pointer;" title="Si apagan el antivirus, las firmas se quedan viejas o queda una amenaza, el agente lo corrige solo y lo deja anotado.">
             <input type="checkbox" data-seg-auto="${escapeAttr(emp.id)}" ${auto ? "checked" : ""} ${esAdmin ? "" : "disabled"} style="width:16px; height:16px; margin:0;" /> Corrige solo</label>
+          <label class="sub" style="display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; cursor:pointer;" title="Cada equipo crea el usuario Admin (administrador) con una clave propia, que queda en su ficha de Inventario.">
+            <input type="checkbox" data-seg-admin="${escapeAttr(emp.id)}" ${emp.admin_auto ? "checked" : ""} ${esAdmin ? "" : "disabled"} style="width:16px; height:16px; margin:0;" /> Usuario Admin</label>
           <button class="icon-btn" data-seg-informe="${escapeAttr(emp.id)}" type="button">Informe</button>
           ${viejos.length ? `<button class="icon-btn" data-seg-actualizar="${escapeAttr(emp.id)}" type="button">Actualizar ${viejos.length} agente${viejos.length === 1 ? "" : "s"}</button>` : ""}
         </span>
@@ -570,6 +572,16 @@ $("view-seguridad").addEventListener("click", async (e) => {
 });
 
 $("view-seguridad").addEventListener("change", async (e) => {
+  const adm = e.target.closest("[data-seg-admin]");
+  if (adm) {
+    if (adm.checked && !confirm("Los equipos de esta empresa van a crear el usuario Admin como administrador, cada uno con su propia clave. ¿Seguir?")) { adm.checked = false; return; }
+    const { error } = await sb.from("empresas").update({ admin_auto: adm.checked }).eq("id", adm.dataset.segAdmin);
+    if (error) { toast("No se pudo guardar: " + error.message, true); adm.checked = !adm.checked; return; }
+    const emp = empresas.find((x) => x.id === adm.dataset.segAdmin);
+    if (emp) emp.admin_auto = adm.checked;
+    toast(adm.checked ? "Listo: los equipos encendidos lo crean en unos 15 a 30 minutos." : "Ya no se crea en equipos nuevos. Los que ya lo tienen lo conservan.");
+    return;
+  }
   const chk = e.target.closest("[data-seg-auto]");
   if (!chk) return;
   const { error } = await sb.from("empresas").update({ seguridad_auto: chk.checked }).eq("id", chk.dataset.segAuto);
