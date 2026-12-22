@@ -71,10 +71,13 @@ async function entrarApp(session) {
   // Finanzas: solo el usuario dueño (tabla fin_acceso). La base lo exige igual con RLS.
   $("navFinanzas").style.display = "none";
   $("navMisPend").style.display = "none";
+  $("navLicencias").style.display = "none";
   sb.rpc("fin_es_dueno").then(({ data }) => {
     window.finEsDueno = data === true;
     $("navFinanzas").style.display = window.finEsDueno ? "flex" : "none";
     $("navMisPend").style.display = window.finEsDueno ? "flex" : "none";
+    $("navLicencias").style.display = window.finEsDueno ? "flex" : "none";
+    if (window.finEsDueno && typeof cargarLicencias === "function") cargarLicencias();
     if (typeof cargarInicio === "function") cargarInicio();
   });
   $("btnSincronizarHoraTodos").style.display = perfil.rol === "admin" ? "inline-block" : "none";
