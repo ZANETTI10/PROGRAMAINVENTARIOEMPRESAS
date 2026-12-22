@@ -65,7 +65,7 @@ $headers = @{
 }
 $urlBase = "https://jkeqpwzricshyibqyose.supabase.co/functions/v1/agente-comandos"
 
-# ---- Autoactualizacion: en cada pasada revisa si reportar.ps1 o este
+# ---- Autoactualizacion: una vez al dia revisa si reportar.ps1 o este
 # mismo comandos.ps1 cambiaron en el repositorio (nuevas acciones,
 # correcciones), y si cambiaron, reemplaza la copia local -- asi no
 # hay que reinstalar el agente a mano en cada equipo para que reciba
@@ -92,18 +92,36 @@ function Actualizar-ArchivoSiCambio($url, $rutaLocal, $nombre) {
     Log "$nombre actualizado a la ultima version disponible."
     return $true
   } catch {
+    $script:falloActualizar = $true
     Log "No se pudo revisar actualizacion de $nombre : $($_.Exception.Message)"
     return $false
   }
 }
 
 $rutaPropia = if ($PSCommandPath) { $PSCommandPath } else { $comandosPath }
-$seActualizoComandos = Actualizar-ArchivoSiCambio $comandosUrl $rutaPropia "comandos.ps1"
-Actualizar-ArchivoSiCambio $reportarUrl $reportarPath "reportar.ps1" | Out-Null
+# Si la ultima revision fallo (sin internet) se intenta en la proxima
+# pasada; si salio bien, hasta el otro dia.
+$marcaActualizar = Join-Path $dir "ultima_revision_version.txt"
+$tocaActualizar = $true
+try {
+  if (Test-Path $marcaActualizar) {
+    $horas = ((Get-Date) - (Get-Item $marcaActualizar).LastWriteTime).TotalHours
+    if ($horas -ge 0 -and $horas -lt 23) { $tocaActualizar = $false }
+  }
+} catch {}
+$falloActualizar = $false
+$seActualizoComandos = $false
+if ($tocaActualizar) {
+  $seActualizoComandos = Actualizar-ArchivoSiCambio $comandosUrl $rutaPropia "comandos.ps1"
+  Actualizar-ArchivoSiCambio $reportarUrl $reportarPath "reportar.ps1" | Out-Null
+}
 
 $preguntarUrl = "https://zanetti10.github.io/PROGRAMAINVENTARIOEMPRESAS/agente/preguntar-responsable.ps1"
 $preguntarPath = Join-Path $dir "preguntar-responsable.ps1"
-Actualizar-ArchivoSiCambio $preguntarUrl $preguntarPath "preguntar-responsable.ps1" | Out-Null
+if ($tocaActualizar) {
+  Actualizar-ArchivoSiCambio $preguntarUrl $preguntarPath "preguntar-responsable.ps1" | Out-Null
+  if (-not $falloActualizar) { try { Set-Content -Path $marcaActualizar -Value (Get-Date -Format "yyyy-MM-dd HH:mm") -Encoding ascii } catch {} }
+}
 
 # ---- Permisos y tarea para poder preguntar (en la sesion del usuario,
 # no como SYSTEM) quien usa el equipo: responsable.txt lo crea el
@@ -521,8 +539,9 @@ try {
 # ---- Cerrar la carpeta del agente y crear el usuario Admin: solo cuando
 # la app lo pide para esta empresa (se prende por etapas). Cualquier
 # error aqui se anota y no frena nada de lo demas. ----
+# Si ya quedo cerrada, se vuelve a comprobar una vez al dia.
 $carpetaCerrada = $false
-if ($resp -and $resp.proteger_carpeta -eq $true) {
+if ($resp -and $resp.proteger_carpeta -eq $true -and ($tocaActualizar -or $resp.carpeta_reportada -ne $true -or $resp.crear_admin -eq $true)) {
   try {
     $carpetaCerrada = ((& (Bajar-Script "proteger.ps1") -Carpeta $dir | Select-Object -Last 1) -eq $true)
     if (-not $carpetaCerrada) { Log "No se pudo cerrar la carpeta del agente; se intenta en la proxima pasada." }
