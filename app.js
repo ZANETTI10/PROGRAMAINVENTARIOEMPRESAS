@@ -1817,35 +1817,21 @@ $("btnCopiarComandoAgente").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------
-// Respaldo mensual automático de MikroTik: genera (o reutiliza) el
-// token de la empresa seleccionada en Monitoreo y arma el script de
-// RouterOS listo para pegar en el router. Ese script se autoregistra
-// solo (por su serial) y manda su respaldo cada 4 semanas — ver
-// agente/mikrotik-respaldo.rsc y la función "mikrotik-respaldo".
+// Instalador de monitoreo y backup para MikroTik: genera (o reutiliza) el
+// token de la empresa elegida en Monitoreo y arma el bloque que se pega en
+// el router. Los scripts viven en agente/sag-monitoreo.rsc y
+// agente/sag-bloqueo.rsc (sin token); el router los baja una vez.
 // ------------------------------------------------------------
-const PLANTILLA_SCRIPT_RESPALDO_MIKROTIK = `/system script add name="helpdeskti-respaldo" source={
-  :local token "TOKEN_AQUI";
-  :local urlBase "https://jkeqpwzricshyibqyose.supabase.co/functions/v1/mikrotik-respaldo";
-  :local apikey "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImprZXFwd3pyaWNzaHlpYnF5b3NlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg4OTEyMTYsImV4cCI6MjEwNDQ2NzIxNn0.PvylLQ1jhmMKyJZTj6EnwSrWcsXdMnUmOs9bhs9TXJA";
-  :local archivoBase "helpdeskti-respaldo";
-  /export file=$archivoBase;
-  :delay 2s;
-  :local archivo ($archivoBase . ".rsc");
-  :local contenido [/file get [/file find name=$archivo] contents];
-  :local identidad [/system identity get name];
-  :local modelo "desconocido";
-  :local serial "desconocido";
-  :do {
-    :set modelo [/system routerboard get model];
-    :set serial [/system routerboard get serial-number];
-  } on-error={};
-  :local version [/system resource get version];
-  :local headers "apikey:$apikey,Content-Type:text/plain,X-Token:$token,X-Identidad:$identidad,X-Serial:$serial,X-Modelo:$modelo,X-Version:$version";
-  /tool fetch url=$urlBase http-method=post http-data=$contenido http-header-field=$headers output=none;
-  /file remove [/file find name=$archivo];
+function armarInstaladorMikrotik(token, conShield) {
+  const bajar = (f) => `/tool fetch url="https://admin.sagtech.com.co/agente/${f}" dst-path=${f}; :delay 2s; /import ${f}; /file remove [find name=${f}]`;
+  return [
+    `:do {/system script remove [find name="helpdeskti-respaldo"]} on-error={}`,
+    `/system script add name="helpdeskti-respaldo" source={:local token "${token}"; /system script run helpdeskti-copia}`,
+    bajar("sag-monitoreo.rsc"),
+    ...(conShield ? [bajar("sag-bloqueo.rsc")] : []),
+    `/system script run helpdeskti-copia`,
+  ].join("\n") + "\n";
 }
-/system script run helpdeskti-respaldo
-/system scheduler add name="helpdeskti-respaldo" interval=4w start-time=startup on-event=helpdeskti-respaldo`;
 
 $("btnGenerarTokenRespaldo").addEventListener("click", async () => {
   if (!empresaMonitoreoActual) { toast("Selecciona una empresa primero.", true); return; }
@@ -1857,7 +1843,7 @@ $("btnGenerarTokenRespaldo").addEventListener("click", async () => {
     });
     if (error || data?.error) { toast("Error al generar el token: " + (data?.error || error.message), true); return; }
 
-    const script = PLANTILLA_SCRIPT_RESPALDO_MIKROTIK.replace("TOKEN_AQUI", data.token);
+    const script = armarInstaladorMikrotik(data.token, $("respaldoConShield").checked);
     $("respaldoScript").value = script;
     $("respaldoScriptWrap").style.display = "block";
     toast(data.reutilizado ? "Ya había un token activo para esta empresa — aquí está el script." : "Token generado.");
@@ -3318,7 +3304,7 @@ async function cargarRoutersConfigurados() {
       respaldoHtml = r.origen === "script" ? `<span class="pill pill-warn">Esperando primer respaldo</span>` : `<span class="sub">Sin script instalado</span>`;
     } else {
       const diasRespaldo = Math.floor((Date.now() - new Date(r.respaldo_en).getTime()) / 86400000);
-      const clase = diasRespaldo > 35 ? "pill-bad" : (diasRespaldo > 31 ? "pill-warn" : "pill-ok");
+      const clase = diasRespaldo > 70 ? "pill-bad" : (diasRespaldo > 62 ? "pill-warn" : "pill-ok");
       respaldoHtml = `<span class="pill ${clase}">Respaldado ${formatearHaceTiempo(r.respaldo_en)}</span>`;
     }
     tr.innerHTML = `

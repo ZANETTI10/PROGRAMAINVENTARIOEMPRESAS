@@ -5,7 +5,7 @@
 // datos de conexión de los routers MikroTik de cada empresa (para el
 // monitoreo de WAN/LAN en tiempo real), y maneje el respaldo mensual
 // automático: generar el token de instalación del script que corre
-// EN el router (ver agente/mikrotik-respaldo.rsc y la función
+// EN el router (ver agente/sag-monitoreo.rsc y la función
 // "mikrotik-respaldo", que es la que recibe lo que ese script manda)
 // y leer el contenido del último respaldo guardado.
 //

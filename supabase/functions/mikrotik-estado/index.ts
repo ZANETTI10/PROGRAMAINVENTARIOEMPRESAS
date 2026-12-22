@@ -320,7 +320,12 @@ async function consultarRouter(r: Record<string, any>, detalle = true) {
   // la nube (ni vale la pena intentarlo y esperar el timeout). Su estado
   // viene de un PC con el agente instalado en la misma red del router --
   // ver agente-comandos / comandos.ps1 -- y ya viene en "base" arriba.
+  // Excepcion: si el PROPIO router manda su estado cada minuto (funcion
+  // "mikrotik-reporte"), se muestra ese reporte como si fuera en vivo,
+  // siempre que sea reciente.
   if (r.via_agente) {
+    const enVivo = desdeReporte(r, base, detalle);
+    if (enVivo) return enVivo;
     return { ...base, conectado: false, monitoreado_por_agente: true };
   }
 
@@ -563,9 +568,68 @@ async function consultarRouter(r: Record<string, any>, detalle = true) {
   }
 }
 
+// Arma, con el ultimo reporte que mando el router, la misma respuesta que
+// da una consulta en vivo. Devuelve null si no hay reporte o ya esta viejo.
+const REPORTE_VIGENTE_MS = 5 * 60 * 1000;
+
+function desdeReporte(r: Record<string, any>, base: Record<string, unknown>, detalle: boolean) {
+  const rep = r.reporte;
+  if (!rep || !r.reporte_en || !Array.isArray(rep.interfaces)) return null;
+  if (Date.now() - new Date(r.reporte_en).getTime() > REPORTE_VIGENTE_MS) return null;
+
+  const s = rep.sistema || {};
+  const diagnostico: { nivel: "alerta" | "advertencia"; mensaje: string; fuente: "estado" }[] = [];
+  const alerta = (mensaje: string) => diagnostico.push({ nivel: "alerta", fuente: "estado", mensaje });
+  if (s.cpu != null && s.cpu >= 80) alerta(`CPU muy alta: ${s.cpu}%.`);
+  if (s.mem_libre != null && s.mem_total && s.mem_libre / s.mem_total < 0.15) {
+    alerta(`Memoria RAM casi agotada: ${((s.mem_libre / s.mem_total) * 100).toFixed(0)}% libre.`);
+  }
+  if (s.temperatura != null && s.temperatura >= 65) alerta(`Temperatura alta: ${s.temperatura} \u00b0C.`);
+
+  const conexion = (nombre: string, etiqueta: string) => {
+    const i = rep.interfaces.find((x: any) => x.nombre === nombre);
+    if (!i) {
+      alerta(`No se encontr\u00f3 la interfaz ${etiqueta} configurada ("${nombre}").`);
+      return { error: `No se encontr\u00f3 la interfaz "${nombre}".` };
+    }
+    if (!i.activa) alerta(`La interfaz ${etiqueta} (${nombre}) est\u00e1 ca\u00edda.`);
+    return {
+      interfaz: i.nombre, ip: rep.direcciones?.[nombre] ?? null, activa: i.activa,
+      deshabilitada: i.deshabilitada, rx_bps: i.rx_bps, tx_bps: i.tx_bps,
+    };
+  };
+  const wan = conexion(r.wan_interface, "WAN");
+  const lan = conexion(r.lan_interface, "LAN");
+
+  const salud: Record<string, string> = {};
+  if (s.temperatura != null) salud.temperature = String(s.temperatura);
+  // RouterOS 6 entrega el voltaje en decimas (237 = 23,7 V).
+  if (s.voltaje != null) salud.voltage = String(s.voltaje >= 100 ? s.voltaje / 10 : s.voltaje);
+
+  return {
+    ...base,
+    conectado: true,
+    reporte_en: r.reporte_en,
+    identidad: s.identidad || null,
+    sistema: {
+      modelo: s.modelo || null, version: s.version || null, uptime: s.uptime || null,
+      cpu_carga: s.cpu ?? null, memoria_libre: s.mem_libre ?? null, memoria_total: s.mem_total ?? null,
+    },
+    salud,
+    wan,
+    lan,
+    dispositivos_conectados: s.dispositivos ?? -1,
+    paquetes_bloqueados: s.bloqueados ?? null,
+    ...(detalle ? { interfaces: rep.interfaces } : {}),
+    diagnostico,
+    logs: [],
+  };
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
+

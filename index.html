@@ -856,8 +856,8 @@ body.ficha-abierta { overflow: hidden; }
 .cal-num { font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 4px; }
 .cal-celda .pill { display: block; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 </style>
-<link rel="stylesheet" href="tema.css?v=202612221200" />
-<script src="tema.js?v=202612221200"></script>
+<link rel="stylesheet" href="tema.css?v=202612221215" />
+<script src="tema.js?v=202612221215"></script>
 </head>
 <body>
 
@@ -1352,6 +1352,19 @@ body.ficha-abierta { overflow: hidden; }
         <button class="btn-primary" style="width:auto; margin-top:0;" id="btnVerificarMonitoreo">Verificar ahora</button>
       </div>
 
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:8px;">
+          <h3 style="margin:0;">Alertas de red <span class="sub">(todas las empresas)</span></h3>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            <label for="redVerTodas" style="display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0;"><input type="checkbox" id="redVerTodas" style="width:auto; margin:0;" /> Ver también las revisadas</label>
+            <button class="icon-btn" type="button" id="redPermiso" style="display:none;">Avisarme en este PC</button>
+            <button class="icon-btn" type="button" id="redTodasVistas" style="display:none;">Marcar todas</button>
+          </div>
+        </div>
+        <div id="redAlertasLista"></div>
+      </div>
+
+
       <p class="empty-state" id="monMensaje" style="padding:14px 0; text-align:left;">Selecciona una empresa arriba.</p>
       <div id="monResultado"></div>
 
@@ -1386,6 +1399,19 @@ body.ficha-abierta { overflow: hidden; }
         <div class="error-msg" id="impresoraError"></div>
         <div class="mon-conn-grid" id="impresorasGrid"></div>
         <p class="empty-state" id="impresorasEmpty" style="display:none;">Todavía no hay impresoras registradas para vigilar en esta empresa.</p>
+      </div>
+
+      <div class="card" id="redEmpresaCard" style="display:none;">
+        <h3>SAG Shield</h3>
+        <div class="toolbar" style="margin-bottom:14px;">
+          <div class="field"><label for="redMes">Informe del mes</label><input type="month" id="redMes" /></div>
+          <button class="btn-primary" style="width:auto; margin-top:0;" id="redInforme" type="button">Ver informe para el cliente</button>
+        </div>
+        <div id="redRespaldosBox">
+          <h4 style="margin:0 0 6px;">Backups de la configuración</h4>
+          <p class="sub" style="margin:0 0 10px;">Se guardan los últimos 12, uno cada 2 meses. No incluyen las claves: al restaurar hay que volver a ponerlas, y en otro modelo de router revisar los puertos.</p>
+          <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Router</th><th>Estado</th><th></th></tr></thead><tbody id="redRespaldos"></tbody></table></div>
+        </div>
       </div>
 
       <button class="mon-toggle" id="btnToggleConfigRouter" type="button" style="display:none;">
@@ -1425,14 +1451,15 @@ body.ficha-abierta { overflow: hidden; }
         <div class="error-msg" id="routerError"></div>
 
         <div style="margin-top:22px; padding-top:18px; border-top:1px solid var(--border);">
-          <h4 style="margin:0 0 6px;">Respaldo mensual automático (MikroTik)</h4>
-          <p class="sub" style="margin:0 0 12px;">Un script que se instala UNA vez en cada router (RouterOS) y manda solo, cada mes, un respaldo de su configuración — el router queda registrado solo en la lista de abajo, por su serial, sin tener que crearlo a mano primero.</p>
-          <button class="btn-secondary" style="width:auto;" id="btnGenerarTokenRespaldo" type="button">Generar token de respaldo</button>
+          <h4 style="margin:0 0 6px;">Instalar monitoreo y backup en un MikroTik</h4>
+          <p class="sub" style="margin:0 0 12px;">Se pega UNA vez en cada router. El router reporta solo cada minuto y manda un backup cada 2 meses, sin abrir puertos y sin usuario ni contraseña. Si es un router nuevo, aparece solo en la lista de abajo.</p>
+          <button class="btn-secondary" style="width:auto;" id="btnGenerarTokenRespaldo" type="button">Generar instalador</button>
+          <label for="respaldoConShield" style="display:flex; align-items:center; gap:8px; margin-top:12px; text-transform:none; letter-spacing:0;"><input type="checkbox" id="respaldoConShield" style="width:auto; margin:0;" /> Incluir el bloqueo de redes maliciosas (clientes con SAG Shield)</label>
           <div id="respaldoScriptWrap" style="display:none; margin-top:14px;">
             <label for="respaldoScript">Pega esto completo en la Terminal del router (WinBox o SSH, con permisos de administrador)</label>
             <textarea id="respaldoScript" rows="4" readonly style="font-family:monospace; font-size:12px;"></textarea>
             <button class="btn-secondary" style="width:auto; margin-top:10px;" id="btnCopiarRespaldoScript" type="button">Copiar script</button>
-            <p class="sub" style="margin-top:10px;">Queda corriendo solo cada 4 semanas. El respaldo es la configuración exportada (texto), no el archivo binario — se puede descargar desde la tabla de abajo.</p>
+            <p class="sub" style="margin-top:10px;">El primer backup sale enseguida y tarda unos 3 minutos. En un router nuevo, revisa después que las interfaces WAN y LAN queden bien puestas.</p>
           </div>
         </div>
 
@@ -2226,12 +2253,13 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612221200"></script>
-<script src="app.js?v=202612221200"></script>
-<script src="seguridad.js?v=202612221200"></script>
-<script src="finanzas.js?v=202612221200"></script>
-<script src="mispendientes.js?v=202612221200"></script>
-<script src="licencias.js?v=202612221200"></script>
-<script src="inicio.js?v=202612221200"></script>
+<script src="config.js?v=202612221215"></script>
+<script src="app.js?v=202612221215"></script>
+<script src="seguridad.js?v=202612221215"></script>
+<script src="finanzas.js?v=202612221215"></script>
+<script src="mispendientes.js?v=202612221215"></script>
+<script src="licencias.js?v=202612221215"></script>
+<script src="red.js?v=202612221215"></script>
+<script src="inicio.js?v=202612221215"></script>
 </body>
 </html>
