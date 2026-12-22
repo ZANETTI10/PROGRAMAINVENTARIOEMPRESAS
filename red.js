@@ -66,6 +66,39 @@ $("redTodasVistas").addEventListener("click", () => redMarcar(redAlertas.filter(
 $("redVerTodas").addEventListener("change", pintarAlertasRed);
 $("redPermiso").addEventListener("click", async () => { await Notification.requestPermission(); pintarAlertasRed(); });
 
+// ---------- Revisión de seguridad de los MikroTik (solo administradores) ----------
+
+const REV_NIVEL = { critico: ["pill-bad", "Crítico"], alto: ["pill-bad", "Alto"], medio: ["pill-warn", "Medio"], ok: ["pill-ok", "Bien"] };
+const revPill = (n) => `<span class="pill ${(REV_NIVEL[n] || ["pill-warn"])[0]}">${(REV_NIVEL[n] || ["", "Sin conexión"])[1]}</span>`;
+
+async function cargarRevisiones() {
+  const esAdmin = perfil?.rol === "admin";
+  $("revCard").style.display = esAdmin ? "block" : "none";
+  if (!esAdmin) { $("revLista").innerHTML = ""; return; }
+  const { data, error } = await sb.from("mikrotik_revisiones").select("router_id, empresa_id, hecho_en, conectado, nivel, hallazgos, resumen, error");
+  if (error || perfil?.rol !== "admin") return;
+  const orden = { critico: 0, alto: 1, medio: 2, ok: 4 };
+  const filas = (data || []).sort((a, b) => (orden[a.nivel] ?? 3) - (orden[b.nivel] ?? 3) || redEmpresa(a.empresa_id).localeCompare(redEmpresa(b.empresa_id)));
+  $("revLista").innerHTML = filas.map((r) => `
+    <details class="diag-row" style="display:block;">
+      <summary style="cursor:pointer; overflow-wrap:anywhere;">${revPill(r.nivel)} <strong>${escapeHtml(redEmpresa(r.empresa_id))}</strong>
+        <span class="sub">${escapeHtml([r.resumen?.identidad, r.resumen?.modelo, r.resumen?.version].filter(Boolean).join(" · "))} · ${r.conectado ? `${(r.hallazgos || []).length} por revisar` : "no contestó"} · ${escapeHtml(redFechaHora(r.hecho_en))}</span></summary>
+      ${r.error ? `<p class="sub" style="overflow-wrap:anywhere;">${escapeHtml(r.error)}</p>` : ""}
+      ${(r.hallazgos || []).map((h) => `<div style="margin:10px 0; overflow-wrap:anywhere;">${revPill(h.nivel)} <strong>${escapeHtml(h.titulo)}</strong><br><span class="sub">${escapeHtml(h.detalle)}</span></div>`).join("")}
+      ${r.conectado && !(r.hallazgos || []).length ? '<div class="diag-ok">✓ No se encontró nada por corregir.</div>' : ""}
+    </details>`).join("") || '<p class="sub">Todavía no se ha hecho ninguna revisión.</p>';
+}
+
+$("revTodos").addEventListener("click", async () => {
+  const b = $("revTodos");
+  b.disabled = true; b.textContent = "Revisando… (hasta 2 min)"; $("revError").textContent = "";
+  const { data, error } = await sb.functions.invoke("mikrotik-revision", { body: {} });
+  b.disabled = false; b.textContent = "Revisar todos";
+  if (error || data?.error) $("revError").textContent = "No se pudo revisar: " + (data?.error || error.message);
+  else toast(`Revisados: ${data.revisados}. Sin conexión: ${data.sin_conexion}.`);
+  cargarRevisiones();
+});
+
 // ---------- Historial de backups ----------
 
 async function cargarRespaldosRed() {
@@ -183,7 +216,7 @@ $("redInforme").addEventListener("click", async () => {
 
 // ---------- Arranque ----------
 
-document.querySelector('.nav-btn[data-view="monitoreo"]').addEventListener("click", () => { cargarAlertasRed(); cargarRespaldosRed(); });
+document.querySelector('.nav-btn[data-view="monitoreo"]').addEventListener("click", () => { cargarAlertasRed(); cargarRespaldosRed(); cargarRevisiones(); });
 setInterval(() => { if (typeof perfil !== "undefined" && perfil) cargarAlertasRed(); }, 60000);
 (function esperar(n) {
   if (typeof perfil !== "undefined" && perfil && empresas.length) { cargarAlertasRed(); return; }
@@ -194,7 +227,8 @@ setInterval(() => { if (typeof perfil !== "undefined" && perfil) cargarAlertasRe
   window.finReset = function () {
     if (typeof anterior === "function") anterior();
     redAlertas = []; redRespaldos = []; redUltimaVista = null;
-    ["redAlertasLista", "redRespaldos"].forEach((id) => { $(id).innerHTML = ""; });
+    ["redAlertasLista", "redRespaldos", "revLista"].forEach((id) => { $(id).innerHTML = ""; });
     $("redEmpresaCard").style.display = "none";
+    $("revCard").style.display = "none";
   };
 })();
