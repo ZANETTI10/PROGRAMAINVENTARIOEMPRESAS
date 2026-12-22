@@ -77,6 +77,13 @@ $reportarUrl = "https://zanetti10.github.io/PROGRAMAINVENTARIOEMPRESAS/agente/re
 function Actualizar-ArchivoSiCambio($url, $rutaLocal, $nombre) {
   try {
     $remoto = (Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 20).Content
+    # El servidor entrega los .ps1 como archivo binario: Windows PowerShell
+    # los devuelve en bytes y hay que pasarlos a texto (sin esto la
+    # autoactualizacion fallaba siempre).
+    if ($remoto -is [byte[]]) { $remoto = [System.Text.Encoding]::UTF8.GetString($remoto) }
+    if ($remoto) { $remoto = $remoto.TrimStart([char]0xFEFF) }
+    # Nunca reemplazar por algo a medias o por una pagina de error.
+    if ($remoto -and ($remoto.Length -lt 2000 -or $remoto -notmatch "Helpdesk TI - $([regex]::Escape($nombre))")) { throw "La descarga no es el archivo esperado." }
     if (-not $remoto -or -not $remoto.Trim()) { return $false }
     $local = $null
     if (Test-Path $rutaLocal) { $local = Get-Content -Path $rutaLocal -Raw -ErrorAction SilentlyContinue }
