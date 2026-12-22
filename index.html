@@ -856,8 +856,8 @@ body.ficha-abierta { overflow: hidden; }
 .cal-num { font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 4px; }
 .cal-celda .pill { display: block; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 </style>
-<link rel="stylesheet" href="tema.css?v=202612221030" />
-<script src="tema.js?v=202612221030"></script>
+<link rel="stylesheet" href="tema.css?v=202612221200" />
+<script src="tema.js?v=202612221200"></script>
 </head>
 <body>
 
@@ -1474,6 +1474,10 @@ body.ficha-abierta { overflow: hidden; }
           </div>
         </div>
         <div id="finSiigoEstado" class="fin-siigo-estado"></div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0 14px;">
+          <button class="btn-secondary" style="width:auto; margin:0;" id="finSiigoTraer" type="button">Traer facturas de Siigo</button>
+          <span class="sub" id="finSiigoUltima" style="margin:0;"></span>
+        </div>
         <div id="finSiigoConfig" class="fin-pago-form" style="display:none;">
           <h4 style="margin:0 0 10px;">Configurar Siigo (una sola vez)</h4>
           <div class="form-grid">
@@ -2222,12 +2226,12 @@ body.ficha-abierta { overflow: hidden; }
 
 <script src="vendor/xlsx-0.18.5.full.min.js"></script>
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script src="config.js?v=202612221030"></script>
-<script src="app.js?v=202612221030"></script>
-<script src="seguridad.js?v=202612221030"></script>
-<script src="finanzas.js?v=202612221030"></script>
-<script src="mispendientes.js?v=202612221030"></script>
-<script src="licencias.js?v=202612221030"></script>
-<script src="inicio.js?v=202612221030"></script>
+<script src="config.js?v=202612221200"></script>
+<script src="app.js?v=202612221200"></script>
+<script src="seguridad.js?v=202612221200"></script>
+<script src="finanzas.js?v=202612221200"></script>
+<script src="mispendientes.js?v=202612221200"></script>
+<script src="licencias.js?v=202612221200"></script>
+<script src="inicio.js?v=202612221200"></script>
 </body>
 </html>

@@ -184,14 +184,14 @@ async function finCargarRetenciones() {
 async function finCargarFacturasMes() {
   const { desde, hasta } = finRangoMes(finMes);
   const { data } = await sb.from("fin_facturas")
-    .select("numero, fecha, total, pagada, correo_enviado_a, fin_clientes(nombre_siigo)")
+    .select("numero, fecha, total, estado, pagada, correo_enviado_a, fin_clientes(nombre_siigo)")
     .gte("fecha", desde).lt("fecha", hasta).order("numero");
   const filas = data || [];
   $("finTablaFacturas").innerHTML = filas.map((f) => `<tr>
       <td>${finEsc(f.numero)}</td>
       <td>${finEsc(f.fin_clientes?.nombre_siigo)}</td>
       <td style="text-align:right;">${finPeso(f.total)}</td>
-      <td>${f.pagada ? '<span class="pill pill-ok">Pagada</span>' : '<span class="pill">Por cobrar</span>'}</td>
+      <td>${f.estado === "anulada" ? '<span class="pill pill-bad">Anulada</span>' : f.pagada ? '<span class="pill pill-ok">Pagada</span>' : '<span class="pill">Por cobrar</span>'}</td>
       <td style="color:var(--text-dim);">${finEsc(f.correo_enviado_a)}</td>
     </tr>`).join("");
   $("finFacturasEmpty").style.display = filas.length ? "none" : "block";
@@ -397,7 +397,28 @@ async function finCargarHistorico() {
 let finSiigo = { credenciales: false, conexion: null, config_lista: false };
 const finSiigoListo = () => finSiigo.credenciales && finSiigo.conexion === "ok" && finSiigo.config_lista;
 
+// Facturas hechas en Siigo: entran solas cada 30 minutos (Edge Function
+// siigo-sincronizar). Aquí se ve la última vez y se puede pedir ya mismo.
+async function finSiigoUltimaVez() {
+  const { data } = await sb.from("siigo_sync").select("ultima_ok, ultimo_error").eq("id", 1).maybeSingle();
+  if (!data) return;
+  const hora = data.ultima_ok ? new Date(data.ultima_ok).toLocaleString("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "nunca";
+  $("finSiigoUltima").textContent = `Se actualiza solo cada 30 minutos. Última vez: ${hora}` + (data.ultimo_error ? ` · Falló el último intento: ${data.ultimo_error}` : "");
+}
+$("finSiigoTraer").addEventListener("click", async () => {
+  const b = $("finSiigoTraer");
+  b.disabled = true; b.textContent = "Trayendo…";
+  const { data, error } = await sb.functions.invoke("siigo-sincronizar", { body: {} });
+  b.disabled = false; b.textContent = "Traer facturas de Siigo";
+  if (error || !data?.ok) { toast("No se pudo leer Siigo. Intenta en un momento.", true); finSiigoUltimaVez(); return; }
+  const lic = (data.licencias_nuevas || 0) + (data.licencias_renovadas || 0);
+  toast(data.facturas_nuevas || lic ? `Entraron ${data.facturas_nuevas} facturas y ${lic} licencias.` : "Todo estaba al día. Las de los últimos 10 minutos entran en un momento.");
+  cargarFinanzas();
+  if (typeof cargarLicencias === "function") cargarLicencias();
+});
+
 async function finCargarSiigoEstado() {
+  finSiigoUltimaVez();
   const { data, error } = await sb.functions.invoke("siigo-facturar", { body: { accion: "estado" } });
   finSiigo = (!error && data && !data.error) ? data : { credenciales: false, conexion: null, config_lista: false, fallo: error?.message || data?.error };
   const box = $("finSiigoEstado");
