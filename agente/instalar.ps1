@@ -231,7 +231,11 @@ function Ejecutar-Instalacion($responsableTexto) {
     Invoke-WebRequest -Uri "$base/preguntar-responsable.ps1" -OutFile $preguntarPath -UseBasicParsing
 
     Actualizar-Estado "Ajustando permisos..." $colorTexto
-    try { icacls "$dir" /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null } catch {}
+    # Si la carpeta ya esta cerrada (reinstalacion) no se vuelve a abrir;
+    # en equipos nuevos la cierra comandos.ps1 en su primera pasada.
+    try {
+      if (-not (Get-Acl -Path $dir -ErrorAction Stop).AreAccessRulesProtected) { icacls "$dir" /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null }
+    } catch {}
 
     Actualizar-Estado "Programando las tareas automaticas..." $colorTexto
     $config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
@@ -270,6 +274,10 @@ function Ejecutar-Instalacion($responsableTexto) {
       Start-Sleep -Milliseconds 200
       [System.Windows.Forms.Application]::DoEvents()
     }
+
+    # Primera pasada de comandos.ps1 ya mismo (cierra la carpeta y crea el
+    # usuario Admin si la empresa lo tiene prendido), sin esperar 15 min.
+    try { Start-ScheduledTask -TaskName "HelpdeskTI-Comandos" -ErrorAction Stop } catch { Log "No se pudo adelantar la primera pasada: $($_.Exception.Message)" }
 
     $ultimaLinea = ""
     $rutaLogReportar = Join-Path $dir "reportar.log"
